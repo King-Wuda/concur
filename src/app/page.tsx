@@ -5,7 +5,7 @@ import { analyseMonth } from "@/lib/aggregate";
 import { getMonthSnapshot, resolveMonth } from "@/lib/data";
 import { formatRand } from "@/lib/money";
 import { formatMonthLong } from "@/lib/month";
-import { formatPeriod, todayInSouthAfrica } from "@/lib/period";
+import { todayInSouthAfrica } from "@/lib/period";
 import { createClient } from "@/lib/supabase/server";
 import {
   ensurePlan,
@@ -16,6 +16,16 @@ import {
 } from "@/lib/workout-data";
 import { nextDayCode } from "@/lib/workouts";
 import { formatSteps } from "@/lib/body";
+import {
+  ChartIcon,
+  ChevronRightIcon,
+  CompassIcon,
+  DumbbellIcon,
+  FlagIcon,
+  GearIcon,
+  HangerIcon,
+  PlayBookIcon,
+} from "@/components/icons";
 import {
   getStepGoal,
   GoalsNotSetUpError,
@@ -31,6 +41,7 @@ import {
   byTime,
   deadlineStatus,
   describeDeadline,
+  formatDay,
   isDue,
   milestoneProgress,
   shortTime,
@@ -39,8 +50,8 @@ import {
 export const metadata = { title: "Concur" };
 
 /**
- * The hub: one card per part of life being tracked, each showing the one thing
- * worth knowing at a glance and the way in. New sections slot in as cards.
+ * The hub. Today's quote or affirmation first, then one tile per app, each
+ * with the one thing worth knowing at a glance. Scroll down, pick one, go in.
  */
 export default async function HomePage() {
   const supabase = await createClient();
@@ -50,195 +61,176 @@ export default async function HomePage() {
   if (!user) redirect("/login");
 
   const today = todayInSouthAfrica();
-  const [budget, workouts, goals, body] = await Promise.all([
+  const [budget, workouts, goals] = await Promise.all([
     budgetGlance(supabase, user.id),
     workoutGlance(supabase, user.id),
     goalsGlance(supabase, user.id, today),
-    bodyGlance(supabase, user.id, today),
   ]);
 
+  const apps: AppTile[] = [
+    {
+      href: "/budget",
+      name: "Budget",
+      icon: ChartIcon,
+      glance:
+        budget.remaining < 0
+          ? `Overspent ${formatRand(Math.abs(budget.remaining))}`
+          : `${formatRand(budget.remaining)} left to save`,
+      detail: `${formatMonthLong(budget.monthKey)} · ${budget.receiptCount} receipt${
+        budget.receiptCount === 1 ? "" : "s"
+      }`,
+      tone: budget.remaining < 0 ? "critical" : undefined,
+    },
+    {
+      href: "/workouts",
+      name: "Workouts",
+      icon: DumbbellIcon,
+      glance: workouts.ok
+        ? workouts.next
+          ? `Next: ${workouts.next.name}`
+          : "No plan yet"
+        : "Not set up yet",
+      detail:
+        workouts.ok && workouts.last
+          ? `Last: ${workouts.last.day_name}, ${daysAgo(workouts.last.date)}`
+          : workouts.ok
+            ? "Nothing logged yet"
+            : null,
+    },
+    {
+      href: "/goals",
+      name: "Goals",
+      icon: FlagIcon,
+      glance: goals.ok
+        ? goals.dueCount > 0
+          ? `${goals.doneCount} of ${goals.dueCount} done today`
+          : "Nothing due today"
+        : "Not set up yet",
+      detail: goals.ok && goals.top ? `${goals.top.title} · ${goals.top.deadline}` : null,
+      tone: goals.ok && goals.dueCount > 0 && goals.doneCount === goals.dueCount ? "good" : undefined,
+    },
+    {
+      href: null,
+      name: "Who I Am",
+      icon: CompassIcon,
+      glance: "Lifetime vision and lessons learnt",
+      detail: null,
+    },
+    {
+      href: null,
+      name: "Style",
+      icon: HangerIcon,
+      glance: "Outfits, colours, hair, skincare, cologne",
+      detail: null,
+    },
+    {
+      href: null,
+      name: "Media",
+      icon: PlayBookIcon,
+      glance: "Books, series and movies",
+      detail: null,
+    },
+    {
+      href: "/settings",
+      name: "Settings",
+      icon: GearIcon,
+      glance: "Theme and account",
+      detail: null,
+    },
+  ];
+
   return (
-    <div className="space-y-5">
-      <h1 className="text-xl font-semibold tracking-tight">Today</h1>
-
-      {goals.ok && (
-        <DailyQuote quotes={goals.quotes} todays={goals.todaysQuote} />
-      )}
-
-      <div className="grid gap-3 sm:grid-cols-2">
-        <section className="card flex flex-col gap-4 p-4 sm:p-5">
-          <header className="flex items-baseline justify-between gap-3">
-            <h2 className="font-semibold">Budget</h2>
-            <span className="text-sm text-ink-muted tabular">
-              {formatMonthLong(budget.monthKey)}
-              {budget.period && ` · ${formatPeriod(budget.period)}`}
-            </span>
-          </header>
-
-          <div>
-            <p className="text-sm text-ink-secondary">
-              {budget.remaining < 0 ? "Overspent" : "Left to save"}
-            </p>
-            <p
-              className="text-3xl font-semibold tabular"
-              style={{
-                color:
-                  budget.remaining < 0 ? "var(--critical)" : "var(--good-ink)",
-              }}
-            >
-              {formatRand(Math.abs(budget.remaining))}
-            </p>
-            <p className="text-sm text-ink-muted">
-              {formatRand(budget.totalSpend)} spent across {budget.receiptCount}{" "}
-              receipt
-              {budget.receiptCount === 1 ? "" : "s"}
-            </p>
-          </div>
-
-          <div className="mt-auto flex flex-wrap gap-2">
-            <Link href="/budget/add" className="btn btn-primary">
-              Add a receipt
-            </Link>
-            <Link href="/budget" className="btn">
-              Open Budget
-            </Link>
-          </div>
-        </section>
-
-        <section className="card flex flex-col gap-4 p-4 sm:p-5">
-          <header className="flex items-baseline justify-between gap-3">
-            <h2 className="font-semibold">Workouts</h2>
-            {workouts.ok && workouts.last && (
-              <span className="text-sm text-ink-muted">
-                Last: {workouts.last.day_name}, {daysAgo(workouts.last.date)}
-              </span>
-            )}
-          </header>
-
-          {workouts.ok ? (
-            <>
-              <div>
-                <p className="text-sm text-ink-secondary">Next up</p>
-                <p className="text-3xl font-semibold">
-                  {workouts.next?.name ?? "No plan yet"}
-                </p>
-                {workouts.next?.focus && (
-                  <p className="text-sm text-ink-muted">
-                    {workouts.next.focus}
-                  </p>
-                )}
-              </div>
-              {body && (
-                <p className="text-sm text-ink-secondary">
-                  Today:{" "}
-                  {body.weight_kg === null
-                    ? "no weigh-in yet"
-                    : `${body.weight_kg} kg`}{" "}
-                  ·{" "}
-                  {body.steps === null
-                    ? "steps not logged"
-                    : `${formatSteps(body.steps)} steps`}
-                </p>
-              )}
-              <div className="mt-auto flex flex-wrap gap-2">
-                {workouts.next && (
-                  <Link
-                    href={`/workouts?day=${workouts.next.code}`}
-                    className="btn btn-primary"
-                  >
-                    Start {workouts.next.name}
-                  </Link>
-                )}
-                <Link href="/workouts/body" className="btn">
-                  Log weight &amp; steps
-                </Link>
-              </div>
-            </>
-          ) : (
-            <p className="text-sm text-ink-secondary">{workouts.message}</p>
-          )}
-        </section>
-
-        <section className="card flex flex-col gap-4 p-4 sm:p-5">
-          <header className="flex items-baseline justify-between gap-3">
-            <h2 className="font-semibold">Goals</h2>
-            {goals.ok && goals.dueCount > 0 && (
-              <span className="text-sm text-ink-muted tabular">
-                {goals.doneCount} of {goals.dueCount} done today
-              </span>
-            )}
-          </header>
-
-          {goals.ok ? (
-            <>
-              {goals.due.length > 0 ? (
-                <ul className="space-y-1 text-sm">
-                  {goals.due.map((habit, index) => (
-                    <li key={index} className="flex items-center gap-2">
-                      <span
-                        aria-hidden
-                        className="inline-flex size-4 items-center justify-center rounded border text-[0.6rem]"
-                        style={
-                          habit.done
-                            ? {
-                                background: "var(--good-ink)",
-                                borderColor: "var(--good-ink)",
-                                color: "var(--page)",
-                              }
-                            : { borderColor: "var(--border-strong)" }
-                        }
-                      >
-                        {habit.done ? "✓" : ""}
-                      </span>
-                      <span
-                        className={
-                          habit.done ? "text-ink-muted line-through" : ""
-                        }
-                      >
-                        {habit.name}
-                      </span>
-                      <span className="ml-auto text-xs text-ink-muted tabular">
-                        {habit.time}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-sm text-ink-secondary">
-                  {goals.hasHabits
-                    ? "Nothing from your routine today."
-                    : "No routine set up yet."}
-                </p>
-              )}
-
-              {goals.top && (
-                <div className="border-t border-line pt-3">
-                  <p className="text-xs text-ink-muted">Top goal</p>
-                  <p className="font-medium">{goals.top.title}</p>
-                  <p className="text-sm text-ink-secondary">
-                    {goals.top.deadline}
-                    {goals.top.progress &&
-                      ` · ${goals.top.progress} milestones`}
-                  </p>
-                </div>
-              )}
-
-              <div className="mt-auto flex flex-wrap gap-2">
-                <Link href="/goals" className="btn btn-primary">
-                  {goals.dueCount > 0 && goals.doneCount < goals.dueCount
-                    ? "Tick off today"
-                    : "Open today"}
-                </Link>
-                <Link href="/goals/list" className="btn">
-                  All goals
-                </Link>
-              </div>
-            </>
-          ) : (
-            <p className="text-sm text-ink-secondary">{goals.message}</p>
-          )}
-        </section>
+    <div className="space-y-8">
+      <div className="space-y-3">
+        <p className="eyebrow">{formatDay(today)}</p>
+        {goals.ok ? (
+          <DailyQuote quotes={goals.quotes} todays={goals.todaysQuote} />
+        ) : (
+          <p className="card p-4 text-sm text-ink-secondary">{goals.message}</p>
+        )}
       </div>
+
+      <section className="space-y-3">
+        <h2 className="eyebrow">Your apps</h2>
+        <ul className="grid gap-3 sm:grid-cols-2">
+          {apps.map((app) => (
+            <li key={app.name}>
+              <Tile app={app} />
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+}
+
+type AppTile = {
+  href: string | null;
+  name: string;
+  icon: () => React.JSX.Element;
+  glance: string;
+  detail: string | null;
+  tone?: "good" | "critical";
+};
+
+function Tile({ app }: { app: AppTile }) {
+  const Icon = app.icon;
+  const body = (
+    <>
+      <span
+        aria-hidden
+        className="inline-flex size-12 shrink-0 items-center justify-center rounded-xl"
+        style={{
+          background: "color-mix(in srgb, var(--accent) 14%, transparent)",
+          color: "var(--accent-text)",
+        }}
+      >
+        <Icon />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-2">
+          <span className="font-display text-[1.625rem] font-semibold leading-tight">
+            {app.name}
+          </span>
+          {!app.href && (
+            <span className="rounded-full border border-line-strong px-2 py-0.5 text-[0.625rem] font-semibold uppercase tracking-[0.14em] text-ink-muted">
+              Soon
+            </span>
+          )}
+        </span>
+        <span
+          className="block truncate text-sm font-medium"
+          style={{
+            color:
+              app.tone === "critical"
+                ? "var(--critical)"
+                : app.tone === "good"
+                  ? "var(--good-ink)"
+                  : "var(--ink-secondary)",
+          }}
+        >
+          {app.glance}
+        </span>
+        {app.detail && (
+          <span className="block truncate text-xs text-ink-muted">{app.detail}</span>
+        )}
+      </span>
+      {app.href && (
+        <span className="text-ink-muted">
+          <ChevronRightIcon />
+        </span>
+      )}
+    </>
+  );
+
+  const frame = "card flex min-h-24 items-center gap-4 p-4";
+  return app.href ? (
+    <Link href={app.href} className={`${frame} transition-colors hover:border-line-strong`}>
+      {body}
+    </Link>
+  ) : (
+    <div aria-disabled className={`${frame} opacity-60`}>
+      {body}
     </div>
   );
 }
@@ -341,17 +333,6 @@ async function goalsGlance(supabase: DB, userId: string, today: string) {
   } catch (error) {
     if (error instanceof GoalsNotSetUpError)
       return { ok: false as const, message: error.message };
-    throw error;
-  }
-}
-
-async function bodyGlance(supabase: DB, userId: string, today: string) {
-  try {
-    const logs = await listBodyLogs(supabase, userId, today);
-    return logs[0] ?? { date: today, weight_kg: null, steps: null };
-  } catch (error) {
-    // Before migration 0007 there is simply nothing to show.
-    if (error instanceof GoalsNotSetUpError) return null;
     throw error;
   }
 }

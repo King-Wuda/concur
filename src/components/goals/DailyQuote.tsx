@@ -41,27 +41,28 @@ export function DailyQuote({
   }
 
   return (
-    <figure className="card relative space-y-2 overflow-hidden p-4 sm:p-5">
-      <span
-        aria-hidden
-        className="absolute inset-y-0 left-0 w-1"
-        style={{ background: "var(--accent)" }}
-      />
-      <figcaption className="text-xs font-medium uppercase tracking-wide text-ink-muted">
+    <figure
+      className="relative overflow-hidden rounded-2xl border border-line px-5 pb-5 pt-6 sm:px-7 sm:pt-7"
+      style={{
+        background:
+          "radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 62%), var(--surface)",
+      }}
+    >
+      <figcaption className="eyebrow" style={{ color: "var(--accent-text)" }}>
         {shown.kind === "affirmation" ? "Today's affirmation" : "Today's quote"}
       </figcaption>
-      <blockquote className="text-lg leading-snug font-medium">
+      <blockquote className="mt-3 font-display text-[1.75rem] font-semibold leading-[1.15] sm:text-[2.125rem]">
         {shown.kind === "quote" ? `“${shown.text}”` : shown.text}
       </blockquote>
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="text-sm text-ink-secondary">
+      <div className="mt-4 flex items-center justify-between gap-3">
+        <span className="text-xs font-medium uppercase tracking-[0.14em] text-ink-secondary">
           {shown.author ? `— ${shown.author}` : ""}
         </span>
         {quotes.length > 1 && (
           <button
             type="button"
             onClick={another}
-            className="shrink-0 text-sm font-medium text-accent underline underline-offset-4"
+            className="shrink-0 text-sm font-medium text-ink-muted underline underline-offset-4 hover:text-ink"
           >
             Show another
           </button>

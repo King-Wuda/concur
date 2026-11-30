@@ -86,7 +86,7 @@ export default async function TrainPage({
             <h1 className="text-xl font-semibold tracking-tight">
               {day.name}
               {day.code === nextCode && (
-                <span className="ml-2 align-middle text-xs font-medium text-ink-muted">
+                <span className="ml-2 align-middle font-sans text-xs font-medium text-ink-muted">
                   next in the rotation
                 </span>
               )}

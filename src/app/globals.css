@@ -7,108 +7,44 @@
    categorical series slots are assigned to the six budget categories in fixed
    order and never cycled, so a category keeps its colour in every chart. The
    status colours are reserved for good/warning/critical states and are never
-   reused as a series colour. Dark mode is a separately chosen set of steps for
-   the dark surface, not an automatic inversion.
+   reused as a series colour.
+--------------------------------------------------------------------------- */
+
+/* ---------------------------------------------------------------------------
+   Themes: four dark looks, picked in Settings and stored in a cookie, so the
+   server renders the right one and nothing flashes. Black and gold is the
+   default. Each theme sets its page, surfaces, ink and accent; the chart
+   series and status colours are shared, chosen to read on any near-black.
 --------------------------------------------------------------------------- */
 
 :root {
-  color-scheme: light;
-
-  --page: #f9f9f7;
-  --surface: #fcfcfb;
-  --surface-sunken: #f2f1ee;
-
-  --ink: #0b0b0b;
-  --ink-secondary: #52514e;
-  --ink-muted: #898781;
-
-  --grid: #e1e0d9;
-  --baseline: #c3c2b7;
-  --border: rgb(11 11 11 / 0.1);
-  --border-strong: rgb(11 11 11 / 0.18);
-
-  --series-1: #2a78d6; /* Groceries */
-  --series-2: #eb6834; /* Transport */
-  --series-3: #1baf7a; /* Chill */
-  --series-4: #eda100; /* Subscriptions */
-  --series-5: #e87ba4; /* Lily */
-  --series-6: #008300; /* Miscellaneous */
-  --series-7: #7c5cd6;
-  --series-8: #0f97b0;
-  --series-9: #a8701c;
-  --series-10: #5b6b82;
-  --series-11: #c4448f;
-  --series-12: #6f8a00;
-
-  --good: #0ca30c;
-  --good-ink: #006300;
-  --warning: #fab219;
-  --serious: #ec835a;
-  --critical: #d03b3b;
-
-  --accent: #2a78d6;
-  --accent-ink: #ffffff;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme="light"])) {
-    color-scheme: dark;
-
-    --page: #0d0d0d;
-    --surface: #1a1a19;
-    --surface-sunken: #232322;
-
-    --ink: #ffffff;
-    --ink-secondary: #c3c2b7;
-    --ink-muted: #898781;
-
-    --grid: #2c2c2a;
-    --baseline: #383835;
-    --border: rgb(255 255 255 / 0.1);
-    --border-strong: rgb(255 255 255 / 0.2);
-
-    --series-1: #3987e5;
-    --series-2: #d95926;
-    --series-3: #199e70;
-    --series-4: #c98500;
-    --series-5: #d55181;
-    --series-6: #008300;
-    --series-7: #9a80ea;
-    --series-8: #2bb0c8;
-    --series-9: #c48a33;
-    --series-10: #8090a8;
-    --series-11: #dc68a8;
-    --series-12: #8fae1a;
-
-    --good-ink: #0ca30c;
-
-    --accent: #3987e5;
-    --accent-ink: #0d0d0d;
-  }
-}
-
-:root[data-theme="dark"] {
   color-scheme: dark;
 
-  --page: #0d0d0d;
-  --surface: #1a1a19;
-  --surface-sunken: #232322;
+  /* Black & gold (default). */
+  --page: #0b0b0c;
+  --surface: #161618;
+  --surface-sunken: #1f1f22;
+  --surface-raised: #1c1c1f;
 
-  --ink: #ffffff;
-  --ink-secondary: #c3c2b7;
-  --ink-muted: #898781;
+  --ink: #edeae3;
+  --ink-secondary: #b3afa6;
+  --ink-muted: #7d7a73;
 
-  --grid: #2c2c2a;
-  --baseline: #383835;
-  --border: rgb(255 255 255 / 0.1);
-  --border-strong: rgb(255 255 255 / 0.2);
+  --grid: #26262a;
+  --baseline: #3a3a3f;
+  --border: rgb(237 234 227 / 0.09);
+  --border-strong: rgb(237 234 227 / 0.18);
+
+  --accent: #c9a24a;
+  --accent-ink: #0b0b0c;
+  --accent-text: #d4b05e;
 
   --series-1: #3987e5;
   --series-2: #d95926;
   --series-3: #199e70;
   --series-4: #c98500;
   --series-5: #d55181;
-  --series-6: #008300;
+  --series-6: #3f9a2e;
   --series-7: #9a80ea;
   --series-8: #2bb0c8;
   --series-9: #c48a33;
@@ -116,16 +52,79 @@
   --series-11: #dc68a8;
   --series-12: #8fae1a;
 
-  --good-ink: #0ca30c;
+  --good: #1fb35a;
+  --good-ink: #2fc06a;
+  --warning: #fab219;
+  --serious: #ec835a;
+  --critical: #e5484d;
+}
 
-  --accent: #3987e5;
-  --accent-ink: #0d0d0d;
+:root[data-theme="steel"] {
+  --page: #0d0f12;
+  --surface: #171b21;
+  --surface-sunken: #1f242c;
+  --surface-raised: #1c2128;
+
+  --ink: #e6eaf0;
+  --ink-secondary: #a9b1bd;
+  --ink-muted: #737c89;
+
+  --grid: #232933;
+  --baseline: #36404d;
+  --border: rgb(230 234 240 / 0.09);
+  --border-strong: rgb(230 234 240 / 0.18);
+
+  --accent: #5b8def;
+  --accent-ink: #0d0f12;
+  --accent-text: #78a2f2;
+}
+
+:root[data-theme="crimson"] {
+  --page: #090909;
+  --surface: #151515;
+  --surface-sunken: #1e1e1e;
+  --surface-raised: #1a1a1a;
+
+  --ink: #f2f2f2;
+  --ink-secondary: #b5b5b5;
+  --ink-muted: #7c7c7c;
+
+  --grid: #242424;
+  --baseline: #383838;
+  --border: rgb(242 242 242 / 0.09);
+  --border-strong: rgb(242 242 242 / 0.18);
+
+  --accent: #c2272d;
+  --accent-ink: #ffffff;
+  /* The crimson itself is too dark for small text on black. */
+  --accent-text: #ec5258;
+}
+
+:root[data-theme="emerald"] {
+  --page: #0c0e0d;
+  --surface: #151a17;
+  --surface-sunken: #1c231f;
+  --surface-raised: #1a201c;
+
+  --ink: #e8ece9;
+  --ink-secondary: #a8b2ab;
+  --ink-muted: #737e77;
+
+  --grid: #212924;
+  --baseline: #344038;
+  --border: rgb(232 236 233 / 0.09);
+  --border-strong: rgb(232 236 233 / 0.18);
+
+  --accent: #2fa36b;
+  --accent-ink: #0c0e0d;
+  --accent-text: #45bb81;
 }
 
 @theme inline {
   --color-page: var(--page);
   --color-surface: var(--surface);
   --color-sunken: var(--surface-sunken);
+  --color-raised: var(--surface-raised);
   --color-ink: var(--ink);
   --color-ink-secondary: var(--ink-secondary);
   --color-ink-muted: var(--ink-muted);
@@ -141,7 +140,8 @@
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
 
-  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: var(--font-inter), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: var(--font-cormorant), Georgia, "Times New Roman", serif;
 }
 
 * {
@@ -156,8 +156,31 @@ body {
   background: var(--page);
   color: var(--ink);
   font-family: var(--font-sans);
-  /* Keeps the bottom nav clear of the iOS home indicator. */
   padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* Page titles in the display serif, a size up so its small letters hold
+   their own. Unlayered, so it wins over the size utilities on each h1. */
+h1:not(.sr-only) {
+  font-family: var(--font-display);
+  font-size: 1.875rem;
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+}
+
+/* Small capitals over a section: the quiet labels that organise a page. */
+.eyebrow {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+/* Text in the accent uses its lighter step where the accent itself is too dark. */
+.text-accent {
+  color: var(--accent-text);
 }
 
 /* Columns of figures align; standalone numbers use proportional figures. */
@@ -191,6 +214,8 @@ body {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 0.875rem;
+  /* A hairline of light along the top edge lifts the card off the black. */
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.03);
 }
 
 .btn {
@@ -216,6 +241,7 @@ body {
 }
 
 .btn-primary {
+  letter-spacing: 0.01em;
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-ink);
@@ -248,35 +274,6 @@ body {
   }
 }
 
-/* Shows one element in light mode and its counterpart in dark mode, from the
-   same signals that theme the page: the OS preference unless the viewer has
-   picked a theme, which always wins. */
-.only-dark {
-  display: none;
-}
-
-.only-light {
-  display: inline-flex;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme="light"])) .only-dark {
-    display: inline-flex;
-  }
-
-  :root:where(:not([data-theme="light"])) .only-light {
-    display: none;
-  }
-}
-
-:root[data-theme="dark"] .only-dark {
-  display: inline-flex;
-}
-
-:root[data-theme="dark"] .only-light {
-  display: none;
-}
-
 /* Shown only where there is a camera to point: a coarse pointer with no hover
    is the closest a stylesheet gets to asking "is this a phone?". On a desktop
    the camera button would just open a second file dialog, which is noise. */
@@ -288,4 +285,13 @@ body {
   .touch-only {
     display: inline-flex;
   }
+}
+
+/* Tab rows scroll sideways on a phone without showing a scrollbar. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
