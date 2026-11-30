@@ -6,7 +6,13 @@ import { useState } from "react";
 
 import { deleteNote, saveNote, type NoteInputValues } from "@/app/who/actions";
 import { NoteScanner } from "@/components/who/NoteScanner";
-import { appendTranscript, SOURCE_KINDS, type LearningNote, type SourceKind } from "@/lib/notes";
+import {
+  appendTranscript,
+  SOURCE_KINDS,
+  withoutHeading,
+  type LearningNote,
+  type SourceKind,
+} from "@/lib/notes";
 import { createClient } from "@/lib/supabase/client";
 
 type Photo = { path: string; url: string };
@@ -154,11 +160,16 @@ export function NoteEditor({
             ]);
             setFresh((current) => [...current, ...paths]);
             if (text) {
-              setValues((v) => ({
-                ...v,
-                body: appendTranscript(v.body, text),
-                title: v.title?.trim() ? v.title : (suggestedTitle ?? v.title),
-              }));
+              setValues((v) => {
+                // An empty heading takes the one written on the page, which
+                // then comes off the top of the text.
+                const useHeading = !v.title?.trim() && suggestedTitle;
+                return {
+                  ...v,
+                  body: appendTranscript(v.body, useHeading ? withoutHeading(text, suggestedTitle) : text),
+                  title: useHeading ? suggestedTitle : v.title,
+                };
+              });
             }
           }}
         />

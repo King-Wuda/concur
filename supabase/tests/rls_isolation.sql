@@ -183,6 +183,9 @@ update public.goals set vision_id = 'dddddddd-dddd-dddd-dddd-dddddddddddd'
 insert into public.learning_notes (user_id, source_kind, source_title, body)
 values ('11111111-1111-1111-1111-111111111111', 'book', 'Meditations', 'You have power over your mind.');
 
+insert into public.style_links (user_id, "group", url, title)
+values ('11111111-1111-1111-1111-111111111111', 'hair', 'https://www.youtube.com/watch?v=abc', 'Low taper fade');
+
 -- --------------------------------------------------------------------------
 -- The owner sees their own rows.
 -- --------------------------------------------------------------------------
@@ -229,6 +232,7 @@ begin
      or (select count(*) from public.event_transfers) <> 1
      or (select count(*) from public.vision_goals) <> 1
      or (select count(*) from public.learning_notes) <> 1
+     or (select count(*) from public.style_links) <> 1
      or (select count(*) from public.goals where vision_id is not null) <> 1 then
     raise exception 'owner cannot see their own goals, routine or body log';
   end if;
@@ -250,7 +254,8 @@ begin
     'workout_days', 'workout_exercises', 'workout_sessions', 'workout_sets',
     'goals', 'goal_milestones', 'habits', 'habit_checks', 'body_logs', 'quotes',
     'user_settings', 'events', 'event_budgets', 'event_participants',
-    'budget_categories', 'event_transfers', 'vision_goals', 'learning_notes'
+    'budget_categories', 'event_transfers', 'vision_goals', 'learning_notes',
+    'style_links'
   ]
   loop
     execute format('select count(*) from public.%I', t) into visible;
@@ -327,6 +332,12 @@ begin
   get diagnostics affected = row_count;
   if affected <> 0 then
     raise exception 'another user updated % vision goal(s)', affected;
+  end if;
+
+  delete from public.style_links;
+  get diagnostics affected = row_count;
+  if affected <> 0 then
+    raise exception 'another user deleted % style link(s)', affected;
   end if;
 
   delete from public.learning_notes;
@@ -513,6 +524,21 @@ begin
   exception
     when check_violation then
       raise notice 'PASS  categories outside the fixed set are rejected';
+  end;
+end $$;
+
+-- --------------------------------------------------------------------------
+-- A saved style link must be a web address, never a script.
+-- --------------------------------------------------------------------------
+do $$
+begin
+  begin
+    insert into public.style_links (user_id, url, title)
+    values ('11111111-1111-1111-1111-111111111111', 'javascript:alert(1)', 'Not a link');
+    raise exception 'a javascript: link was accepted';
+  exception
+    when check_violation then
+      raise notice 'PASS  style links must be http or https';
   end;
 end $$;
 

@@ -91,3 +91,13 @@ test("a note's date is the South African day it was written", async () => {
   assert.equal(noteDate("2026-11-30T08:00:00+00:00"), "30 Nov 2026");
   assert.equal(noteDate("nonsense"), "");
 });
+
+test("a scanned heading used as the note's heading is not repeated in the text", async () => {
+  const { withoutHeading } = await import("@/lib/notes");
+  const text = "ZZ Test - Discipline\n- Win the morning.";
+  assert.equal(withoutHeading(text, "ZZ Test - Discipline"), "- Win the morning.");
+  assert.equal(withoutHeading("# On control:\n\nYou have power.", "On control"), "You have power.");
+  // A different first line is left alone.
+  assert.equal(withoutHeading(text, "Something else"), text);
+  assert.equal(withoutHeading(text, ""), text);
+});

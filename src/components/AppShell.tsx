@@ -65,6 +65,7 @@ const SECTIONS: { id: string; label: string; href: string; tabs: Tab[] }[] = [
       { href: "/who/lessons", label: "Lessons" },
     ],
   },
+  { id: "style", label: "Style", href: "/style", tabs: [] },
   { id: "settings", label: "Settings", href: "/settings", tabs: [] },
 ];
 

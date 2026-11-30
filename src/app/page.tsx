@@ -7,6 +7,7 @@ import { formatRand } from "@/lib/money";
 import { formatMonthLong } from "@/lib/month";
 import { todayInSouthAfrica } from "@/lib/period";
 import { createClient } from "@/lib/supabase/server";
+import { styleCount } from "@/lib/style-data";
 import { whoCounts } from "@/lib/who-data";
 import {
   ensurePlan,
@@ -62,11 +63,12 @@ export default async function HomePage() {
   if (!user) redirect("/login");
 
   const today = todayInSouthAfrica();
-  const [budget, workouts, goals, who] = await Promise.all([
+  const [budget, workouts, goals, who, styleLinks] = await Promise.all([
     budgetGlance(supabase, user.id),
     workoutGlance(supabase, user.id),
     goalsGlance(supabase, user.id, today),
     whoCounts(supabase, user.id).catch(() => null),
+    styleCount(supabase, user.id).catch(() => null),
   ]);
 
   const apps: AppTile[] = [
@@ -127,11 +129,16 @@ export default async function HomePage() {
         : "Needs one database step",
     },
     {
-      href: null,
+      href: "/style",
       name: "Style",
       icon: HangerIcon,
-      glance: "Outfits, colours, hair, skincare, cologne",
-      detail: null,
+      glance:
+        styleLinks === null
+          ? "Outfits, colours, hair, skincare, cologne"
+          : styleLinks > 0
+            ? `${styleLinks} saved link${styleLinks === 1 ? "" : "s"}`
+            : "Save your first link",
+      detail: styleLinks === null ? "Needs one database step" : "Outfits, colours, hair, skincare, cologne",
     },
     {
       href: null,

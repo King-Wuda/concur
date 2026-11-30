@@ -66,3 +66,14 @@ export function noteDate(createdAt: string): string {
   const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   return `${local.getUTCDate()} ${months[local.getUTCMonth()]} ${local.getUTCFullYear()}`;
 }
+
+/**
+ * Drops the heading from the top of a transcript once it has gone into the
+ * note's own heading, so it does not appear twice.
+ */
+export function withoutHeading(text: string, heading: string): string {
+  const normalise = (line: string) => line.replace(/^#+\s*/, "").replace(/[\s:.-]+$/, "").trim().toLowerCase();
+  const [first, ...rest] = text.split("\n");
+  if (!heading.trim() || normalise(first) !== normalise(heading)) return text;
+  return rest.join("\n").replace(/^\s*\n/, "");
+}
