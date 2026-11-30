@@ -7,6 +7,7 @@ import { formatRand } from "@/lib/money";
 import { formatMonthLong } from "@/lib/month";
 import { todayInSouthAfrica } from "@/lib/period";
 import { createClient } from "@/lib/supabase/server";
+import { whoCounts } from "@/lib/who-data";
 import {
   ensurePlan,
   listSessions,
@@ -61,10 +62,11 @@ export default async function HomePage() {
   if (!user) redirect("/login");
 
   const today = todayInSouthAfrica();
-  const [budget, workouts, goals] = await Promise.all([
+  const [budget, workouts, goals, who] = await Promise.all([
     budgetGlance(supabase, user.id),
     workoutGlance(supabase, user.id),
     goalsGlance(supabase, user.id, today),
+    whoCounts(supabase, user.id).catch(() => null),
   ]);
 
   const apps: AppTile[] = [
@@ -110,11 +112,19 @@ export default async function HomePage() {
       tone: goals.ok && goals.dueCount > 0 && goals.doneCount === goals.dueCount ? "good" : undefined,
     },
     {
-      href: null,
+      href: "/who",
       name: "Who I Am",
       icon: CompassIcon,
-      glance: "Lifetime vision and lessons learnt",
-      detail: null,
+      glance: who
+        ? who.vision > 0
+          ? `${who.vision} lifetime goal${who.vision === 1 ? "" : "s"}${
+              who.achieved > 0 ? ` · ${who.achieved} achieved` : ""
+            }`
+          : "Set your lifetime vision"
+        : "Lifetime vision and lessons learnt",
+      detail: who
+        ? `${who.notes} lesson${who.notes === 1 ? "" : "s"} noted`
+        : "Needs one database step",
     },
     {
       href: null,

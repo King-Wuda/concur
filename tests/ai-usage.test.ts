@@ -4,7 +4,8 @@ import path from "node:path";
 import { test } from "node:test";
 
 /**
- * The model is for reading receipts, and nothing else.
+ * The model is for reading photos - receipts, and pages of notes - and nothing
+ * else.
  *
  * Typing an expense, editing one, setting a budget, viewing the dashboard or
  * exporting to Excel are all ordinary code with no model in the loop - they
@@ -59,6 +60,20 @@ test("only the extract route runs an extraction", () => {
     (file) => file !== "src/lib/extract.ts",
   );
   assert.deepEqual(callers, ["src/app/api/extract/route.ts"]);
+});
+
+test("only the transcribe route types out notes", () => {
+  const callers = filesMatching(/\btranscribeNotes\s*\(/).filter(
+    (file) => file !== "src/lib/extract.ts",
+  );
+  assert.deepEqual(callers, ["src/app/api/transcribe/route.ts"]);
+});
+
+test("only the note scanner calls the transcribe endpoint", () => {
+  const callers = filesMatching(/["'`]\/api\/transcribe/).filter(
+    (file) => !file.startsWith("src/app/api/transcribe/"),
+  );
+  assert.deepEqual(callers, ["src/components/who/NoteScanner.tsx"]);
 });
 
 test("only the receipt scanner calls the extract endpoint", () => {

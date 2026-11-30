@@ -159,7 +159,7 @@ let cachedClient: Anthropic | null = null;
 function client(): Anthropic {
   if (!process.env.ANTHROPIC_API_KEY) {
     throw new ExtractionUnavailableError(
-      "No Anthropic API key is configured, so receipts cannot be read. Set ANTHROPIC_API_KEY and redeploy.",
+      "No Anthropic API key is configured, so photos cannot be read. Set ANTHROPIC_API_KEY and redeploy.",
     );
   }
   cachedClient ??= new Anthropic();
@@ -182,13 +182,13 @@ function describeApiError(error: unknown): Error {
 
   if (error instanceof Anthropic.PermissionDeniedError) {
     return new ExtractionUnavailableError(
-      "This Anthropic API key is not allowed to use the model receipts are read with.",
+      "This Anthropic API key is not allowed to use the model photos are read with.",
     );
   }
 
   if (error instanceof Anthropic.RateLimitError) {
     return new ExtractionUnavailableError(
-      "Too many receipts at once - the Anthropic API is rate limiting. Wait a minute and try again.",
+      "Too many scans at once - the Anthropic API is rate limiting. Wait a minute and try again.",
     );
   }
 
@@ -365,4 +365,114 @@ function normaliseDate(value: string | null): string | null {
   const date = new Date(`${year}-${month}-${day}T00:00:00Z`);
   if (Number.isNaN(date.getTime())) return null;
   return `${year}-${month}-${day}`;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Notes: photos of handwritten or printed notes, typed out.                  */
+/* -------------------------------------------------------------------------- */
+
+export const NotesTranscriptSchema = z.object({
+  text: z
+    .string()
+    .describe(
+      "Everything written on the pages, word for word, in reading order. Keep the " +
+        "writer's structure: headings on their own line, bullets as '- ', numbered " +
+        "points as '1. ', a blank line between paragraphs and between pages.",
+    ),
+  suggested_title: z
+    .string()
+    .nullable()
+    .describe("A heading written at the top of the notes, if there is one. Otherwise null."),
+  confidence: z
+    .enum(["high", "medium", "low"])
+    .describe("How sure you are of the transcription, given the handwriting and image quality."),
+  notes: z
+    .string()
+    .nullable()
+    .describe(
+      "One short sentence for the writer only if something needs their attention " +
+        "(a page cut off, words you could not read). Otherwise null.",
+    ),
+});
+
+export const NOTES_SYSTEM_PROMPT = `You type out photographs of someone's own notes - handwritten
+or printed - on what they learnt from a book, series, anime, movie or biography.
+
+Transcribe faithfully. Do not summarise, reword, correct their opinions, or add
+anything of your own: these are their words. Fix only obvious spelling slips in
+the handwriting itself.
+
+Keep their structure: headings on their own line, bullets as "- ", numbered
+points as "1. ", arrows as "->", and a blank line between paragraphs. When there
+are several photos they are pages in order; separate pages with a blank line.
+
+If a word is genuinely unreadable, write [?] in its place, set confidence to low
+and say so in notes. Never guess a whole sentence.`;
+
+export type NoteImage = { base64: string; mimeType: SupportedMimeType };
+
+export type NotesTranscript = {
+  text: string;
+  suggested_title: string | null;
+  confidence: "high" | "medium" | "low";
+  notes: string | null;
+};
+
+export async function transcribeNotes(
+  images: readonly NoteImage[],
+  model: string = MODEL,
+): Promise<NotesTranscript> {
+  if (images.length === 0) throw new ExtractionError("There were no pages to read.");
+
+  let message;
+  try {
+    message = await client().messages.parse({
+      model,
+      max_tokens: 16000,
+      system: NOTES_SYSTEM_PROMPT,
+      output_config: {
+        ...(SUPPORTS_EFFORT.test(model) ? { effort: "medium" as const } : {}),
+        format: zodOutputFormat(NotesTranscriptSchema),
+      },
+      messages: [
+        {
+          role: "user",
+          content: [
+            ...images.map((image) => documentBlock(image.base64, image.mimeType)),
+            {
+              type: "text",
+              text:
+                images.length === 1
+                  ? "Type out these notes."
+                  : `Type out these notes: ${images.length} pages, in order.`,
+            },
+          ],
+        },
+      ],
+    });
+  } catch (error) {
+    if (error instanceof ExtractionUnavailableError) throw error;
+    throw describeApiError(error);
+  }
+
+  if (message.stop_reason === "refusal") {
+    throw new ExtractionError("The model declined to read these pages. Try a clearer photo.");
+  }
+  if (message.stop_reason === "max_tokens") {
+    throw new ExtractionError("Those notes were too long to read in one go. Scan fewer pages at a time.");
+  }
+
+  const parsed = message.parsed_output;
+  if (!parsed || !parsed.text.trim()) {
+    throw new ExtractionError(
+      "Could not find any writing in that photo. Check the page is in frame and in focus.",
+    );
+  }
+
+  return {
+    text: parsed.text.trim(),
+    suggested_title: parsed.suggested_title?.trim() || null,
+    confidence: parsed.confidence,
+    notes: parsed.notes?.trim() || null,
+  };
 }

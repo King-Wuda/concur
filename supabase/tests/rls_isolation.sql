@@ -172,6 +172,17 @@ values ('11111111-1111-1111-1111-111111111111', 10000);
 insert into public.quotes (user_id, kind, text)
 values ('11111111-1111-1111-1111-111111111111', 'affirmation', 'I keep my promises to myself.');
 
+insert into public.vision_goals (id, user_id, title, difficulty, horizon, importance_me, importance_legacy)
+values (
+  'dddddddd-dddd-dddd-dddd-dddddddddddd', '11111111-1111-1111-1111-111111111111',
+  'Build a business my children can run', 5, 'lifetime', 5, 5
+);
+update public.goals set vision_id = 'dddddddd-dddd-dddd-dddd-dddddddddddd'
+  where user_id = '11111111-1111-1111-1111-111111111111';
+
+insert into public.learning_notes (user_id, source_kind, source_title, body)
+values ('11111111-1111-1111-1111-111111111111', 'book', 'Meditations', 'You have power over your mind.');
+
 -- --------------------------------------------------------------------------
 -- The owner sees their own rows.
 -- --------------------------------------------------------------------------
@@ -215,7 +226,10 @@ begin
      or (select count(*) from public.event_participants) <> 2
      or (select count(*) from public.event_budgets) <> 1
      or (select count(*) from public.budget_categories) <> 1
-     or (select count(*) from public.event_transfers) <> 1 then
+     or (select count(*) from public.event_transfers) <> 1
+     or (select count(*) from public.vision_goals) <> 1
+     or (select count(*) from public.learning_notes) <> 1
+     or (select count(*) from public.goals where vision_id is not null) <> 1 then
     raise exception 'owner cannot see their own goals, routine or body log';
   end if;
   raise notice 'PASS  owner sees their own rows';
@@ -236,7 +250,7 @@ begin
     'workout_days', 'workout_exercises', 'workout_sessions', 'workout_sets',
     'goals', 'goal_milestones', 'habits', 'habit_checks', 'body_logs', 'quotes',
     'user_settings', 'events', 'event_budgets', 'event_participants',
-    'budget_categories', 'event_transfers'
+    'budget_categories', 'event_transfers', 'vision_goals', 'learning_notes'
   ]
   loop
     execute format('select count(*) from public.%I', t) into visible;
@@ -307,6 +321,18 @@ begin
   get diagnostics affected = row_count;
   if affected <> 0 then
     raise exception 'another user updated % body log row(s)', affected;
+  end if;
+
+  update public.vision_goals set title = 'Hijacked';
+  get diagnostics affected = row_count;
+  if affected <> 0 then
+    raise exception 'another user updated % vision goal(s)', affected;
+  end if;
+
+  delete from public.learning_notes;
+  get diagnostics affected = row_count;
+  if affected <> 0 then
+    raise exception 'another user deleted % learning note(s)', affected;
   end if;
 
   update public.user_settings set step_goal = 1;
