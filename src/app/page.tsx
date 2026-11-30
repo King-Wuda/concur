@@ -7,6 +7,7 @@ import { formatRand } from "@/lib/money";
 import { formatMonthLong } from "@/lib/month";
 import { todayInSouthAfrica } from "@/lib/period";
 import { createClient } from "@/lib/supabase/server";
+import { mediaGlance } from "@/lib/media-data";
 import { styleCount } from "@/lib/style-data";
 import { whoCounts } from "@/lib/who-data";
 import {
@@ -63,12 +64,13 @@ export default async function HomePage() {
   if (!user) redirect("/login");
 
   const today = todayInSouthAfrica();
-  const [budget, workouts, goals, who, styleLinks] = await Promise.all([
+  const [budget, workouts, goals, who, styleLinks, media] = await Promise.all([
     budgetGlance(supabase, user.id),
     workoutGlance(supabase, user.id),
     goalsGlance(supabase, user.id, today),
     whoCounts(supabase, user.id).catch(() => null),
     styleCount(supabase, user.id).catch(() => null),
+    mediaGlance(supabase, user.id).catch(() => null),
   ]);
 
   const apps: AppTile[] = [
@@ -141,11 +143,21 @@ export default async function HomePage() {
       detail: styleLinks === null ? "Needs one database step" : "Outfits, colours, hair, skincare, cologne",
     },
     {
-      href: null,
+      href: "/media",
       name: "Media",
       icon: PlayBookIcon,
-      glance: "Books, series and movies",
-      detail: null,
+      glance: !media
+        ? "Books, series and movies"
+        : media.reading.length > 0
+          ? `Reading ${media.reading[0]}${media.reading.length > 1 ? ` +${media.reading.length - 1}` : ""}`
+          : media.watching.length > 0
+            ? `Watching ${media.watching[0]}${media.watching.length > 1 ? ` +${media.watching.length - 1}` : ""}`
+            : "Books, series and movies",
+      detail: !media
+        ? "Needs one database step"
+        : media.waiting > 0
+          ? `${media.waiting} on your list`
+          : "Nothing on your list yet",
     },
     {
       href: "/settings",

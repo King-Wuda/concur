@@ -584,7 +584,9 @@ function NoteCard({
   const [editing, setEditing] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const stored = item.image_paths.map((path) => ({ path, url: photoUrls[path] ?? "" }));
-  const long = (item.body ?? "").length > 220 || (item.body ?? "").split("\n").length > 4;
+  // A note named from its first line shows that line once, as the title.
+  const body = item.body ? withoutHeading(item.body, item.title) : "";
+  const long = body.length > 220 || body.split("\n").length > 4;
 
   return (
     <article className="card overflow-hidden">
@@ -604,14 +606,14 @@ function NoteCard({
         <EditNote item={item} photos={stored} userId={userId} onDone={() => setEditing(false)} />
       ) : (
         <div className="space-y-3 px-4 pb-4">
-          {item.body && (
+          {body && (
             <div>
               <p
                 className={`whitespace-pre-line text-sm leading-relaxed text-ink-secondary ${
                   expanded ? "" : "line-clamp-4"
                 }`}
               >
-                {item.body}
+                {body}
               </p>
               {long && (
                 <button

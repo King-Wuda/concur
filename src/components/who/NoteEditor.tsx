@@ -26,17 +26,20 @@ export function NoteEditor({
   note,
   photos: initialPhotos = [],
   defaultKind = "book",
+  defaultSourceTitle = "",
 }: {
   userId: string;
   note?: LearningNote;
   /** The note's stored photos with short-lived links to show them. */
   photos?: Photo[];
   defaultKind?: SourceKind;
+  /** Filled in when coming from a book, series or movie in Media. */
+  defaultSourceTitle?: string;
 }) {
   const router = useRouter();
   const [values, setValues] = useState<Omit<NoteInputValues, "image_paths">>(() => ({
     source_kind: note?.source_kind ?? defaultKind,
-    source_title: note?.source_title ?? "",
+    source_title: note?.source_title ?? defaultSourceTitle,
     title: note?.title ?? "",
     body: note?.body ?? "",
   }));

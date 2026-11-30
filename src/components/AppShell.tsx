@@ -66,6 +66,16 @@ const SECTIONS: { id: string; label: string; href: string; tabs: Tab[] }[] = [
     ],
   },
   { id: "style", label: "Style", href: "/style", tabs: [] },
+  {
+    id: "media",
+    label: "Media",
+    href: "/media",
+    tabs: [
+      { href: "/media", label: "Books" },
+      { href: "/media/series", label: "Series" },
+      { href: "/media/movies", label: "Movies" },
+    ],
+  },
   { id: "settings", label: "Settings", href: "/settings", tabs: [] },
 ];
 

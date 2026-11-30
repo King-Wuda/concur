@@ -188,6 +188,9 @@ values ('11111111-1111-1111-1111-111111111111', 'hair', 'link', 'https://www.you
 insert into public.style_items (user_id, "group", kind, title, body)
 values ('11111111-1111-1111-1111-111111111111', 'cologne', 'note', 'Signature scents', 'Bleu de Chanel for work.');
 
+insert into public.media_items (user_id, kind, title, creator, category, status, current_page, total_pages)
+values ('11111111-1111-1111-1111-111111111111', 'book', 'Meditations', 'Marcus Aurelius', 'Philosophy', 'active', 40, 254);
+
 -- --------------------------------------------------------------------------
 -- The owner sees their own rows.
 -- --------------------------------------------------------------------------
@@ -235,6 +238,7 @@ begin
      or (select count(*) from public.vision_goals) <> 1
      or (select count(*) from public.learning_notes) <> 1
      or (select count(*) from public.style_items) <> 2
+     or (select count(*) from public.media_items) <> 1
      or (select count(*) from public.goals where vision_id is not null) <> 1 then
     raise exception 'owner cannot see their own goals, routine or body log';
   end if;
@@ -257,7 +261,7 @@ begin
     'goals', 'goal_milestones', 'habits', 'habit_checks', 'body_logs', 'quotes',
     'user_settings', 'events', 'event_budgets', 'event_participants',
     'budget_categories', 'event_transfers', 'vision_goals', 'learning_notes',
-    'style_items'
+    'style_items', 'media_items'
   ]
   loop
     execute format('select count(*) from public.%I', t) into visible;
@@ -334,6 +338,12 @@ begin
   get diagnostics affected = row_count;
   if affected <> 0 then
     raise exception 'another user updated % vision goal(s)', affected;
+  end if;
+
+  update public.media_items set current_page = 1;
+  get diagnostics affected = row_count;
+  if affected <> 0 then
+    raise exception 'another user updated % media item(s)', affected;
   end if;
 
   delete from public.style_items;
