@@ -11,7 +11,7 @@ import {
   listSessions,
   WorkoutsNotSetUpError,
 } from "@/lib/workout-data";
-import { nextDayCode, PROGRESSION_RULE, SCHEME_RULES } from "@/lib/workouts";
+import { nextDayCode, PROGRESSION_RULE, SCHEME_RULES, weekProgress } from "@/lib/workouts";
 
 export const metadata = { title: "Train - Workouts" };
 
@@ -39,10 +39,10 @@ export default async function TrainPage({
     throw error;
   }
 
-  const nextCode = nextDayCode(
-    days.map((d) => d.code),
-    sessions[0]?.day_code ?? null,
-  );
+  const today = todayInSouthAfrica();
+  const codes = days.map((d) => d.code);
+  const nextCode = nextDayCode(codes, sessions, today);
+  const week = weekProgress(codes, sessions, today);
   const day =
     days.find((d) => d.code === picked) ?? days.find((d) => d.code === nextCode) ?? days[0];
   const savedSession = saved ? sessions.find((s) => s.id === saved) : undefined;
@@ -59,6 +59,27 @@ export default async function TrainPage({
           {days.find((d) => d.code === nextCode)?.name ?? "the next day"}.
         </p>
       )}
+
+      <section aria-label="This week" className="card flex flex-wrap items-center gap-x-4 gap-y-2 p-3">
+        <span className="eyebrow">This week</span>
+        <ol className="flex gap-1.5">
+          {week.map(({ code, done }) => (
+            <li
+              key={code}
+              aria-label={`${code}: ${done ? "done" : code === nextCode ? "next" : "to do"}`}
+              className="flex size-8 items-center justify-center rounded-md border text-sm font-semibold"
+              style={{
+                background: done ? "var(--accent)" : "transparent",
+                borderColor: done || code === nextCode ? "var(--accent)" : "var(--border-strong)",
+                color: done ? "var(--accent-ink)" : code === nextCode ? "var(--accent-text)" : "var(--ink-muted)",
+              }}
+            >
+              {code}
+            </li>
+          ))}
+        </ol>
+        <span className="text-xs text-ink-muted">Every week starts again at {codes[0] ?? "A"} on Monday.</span>
+      </section>
 
       <nav aria-label="Workout day" className="flex flex-wrap gap-2">
         {days.map((d) => (
@@ -87,7 +108,7 @@ export default async function TrainPage({
               {day.name}
               {day.code === nextCode && (
                 <span className="ml-2 align-middle font-sans text-xs font-medium text-ink-muted">
-                  next in the rotation
+                  next this week
                 </span>
               )}
             </h1>
@@ -110,7 +131,7 @@ export default async function TrainPage({
               key={day.id}
               day={day}
               history={lastTimes(sessions)}
-              today={todayInSouthAfrica()}
+              today={today}
             />
           )}
         </>

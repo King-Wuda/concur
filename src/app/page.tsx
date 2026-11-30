@@ -289,12 +289,13 @@ async function workoutGlance(
   try {
     const [days, sessions] = await Promise.all([
       ensurePlan(supabase, userId),
-      listSessions(supabase, userId, 1),
+      listSessions(supabase, userId, 10),
     ]);
     const last = sessions[0] ?? null;
     const code = nextDayCode(
       days.map((day) => day.code),
-      last?.day_code ?? null,
+      sessions,
+      todayInSouthAfrica(),
     );
     return {
       ok: true,

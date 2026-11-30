@@ -96,18 +96,55 @@ export const DEFAULT_PLAN: readonly PlanDay[] = [
   },
 ];
 
+/** The Monday of the week a date falls in (weeks run Monday to Sunday). */
+export function weekStart(date: string): string {
+  const [year, month, day] = date.split("-").map(Number);
+  const utc = new Date(Date.UTC(year, month - 1, day));
+  const sinceMonday = (utc.getUTCDay() + 6) % 7;
+  utc.setUTCDate(utc.getUTCDate() - sinceMonday);
+  return utc.toISOString().slice(0, 10);
+}
+
+type TrainedDay = { date: string; day_code: string; created_at?: string };
+
+/** The sessions logged this week, up to today, in the order they were done. */
+export function sessionsThisWeek<T extends TrainedDay>(sessions: readonly T[], today: string): T[] {
+  const monday = weekStart(today);
+  return sessions
+    .filter((session) => session.date >= monday && session.date <= today)
+    .sort(
+      (a, b) => a.date.localeCompare(b.date) || (a.created_at ?? "").localeCompare(b.created_at ?? ""),
+    );
+}
+
 /**
- * Which day comes next in the rotation: the one after the last day trained,
- * wrapping round, or the first if nothing has been logged (or the last day
- * trained has since left the plan).
+ * Which day comes next. Every week starts over: the first workout of the week
+ * is the first day of the plan (A), then each one after it (B, C) - so coming
+ * back on a Wednesday after time off starts at A, that week has only the
+ * workouts that fit, and the next Monday is A again. A fourth workout in one
+ * week wraps round to A. Picking a different day by hand is always allowed;
+ * the rotation carries on from whatever was actually done.
  */
 export function nextDayCode(
   codesInOrder: readonly string[],
-  lastTrained: string | null,
+  sessions: readonly TrainedDay[],
+  today: string,
 ): string | null {
   if (codesInOrder.length === 0) return null;
-  const index = lastTrained ? codesInOrder.indexOf(lastTrained) : -1;
+  const done = sessionsThisWeek(sessions, today);
+  const last = done.at(-1)?.day_code ?? null;
+  const index = last ? codesInOrder.indexOf(last) : -1;
   return codesInOrder[(index + 1) % codesInOrder.length];
+}
+
+/** Each day of the plan, and whether it has been done this week. */
+export function weekProgress(
+  codesInOrder: readonly string[],
+  sessions: readonly TrainedDay[],
+  today: string,
+): { code: string; done: boolean }[] {
+  const done = new Set(sessionsThisWeek(sessions, today).map((s) => s.day_code));
+  return codesInOrder.map((code) => ({ code, done: done.has(code) }));
 }
 
 export type LoggedSet = {

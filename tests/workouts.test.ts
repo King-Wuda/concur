@@ -38,15 +38,67 @@ test("the seeded plan matches the spreadsheet", () => {
   assert.deepEqual(flies, { name: "Chest flies", scheme: "RP", sets: 3 });
 });
 
-test("the rotation goes A, B, C and back to A", () => {
-  const codes = ["A", "B", "C"];
-  assert.equal(nextDayCode(codes, null), "A");
-  assert.equal(nextDayCode(codes, "A"), "B");
-  assert.equal(nextDayCode(codes, "B"), "C");
-  assert.equal(nextDayCode(codes, "C"), "A");
-  // A day since removed from the plan starts the rotation over.
-  assert.equal(nextDayCode(codes, "D"), "A");
-  assert.equal(nextDayCode([], "A"), null);
+// 30 November 2026 is a Monday; 2 December a Wednesday.
+const MON = "2026-11-30";
+const WED = "2026-12-02";
+const FRI = "2026-12-04";
+const codes = ["A", "B", "C"];
+const trained = (date: string, day_code: string) => ({ date, day_code });
+
+test("weeks run Monday to Sunday", async () => {
+  const { weekStart } = await import("@/lib/workouts");
+  assert.equal(weekStart(MON), MON);
+  assert.equal(weekStart(WED), MON);
+  assert.equal(weekStart("2026-12-06"), MON); // Sunday
+  assert.equal(weekStart("2026-12-07"), "2026-12-07");
+  assert.equal(weekStart("2027-01-01"), "2026-12-28"); // across the new year
+});
+
+test("a normal week goes A, B, C", () => {
+  assert.equal(nextDayCode(codes, [], MON), "A");
+  assert.equal(nextDayCode(codes, [trained(MON, "A")], WED), "B");
+  assert.equal(nextDayCode(codes, [trained(MON, "A"), trained(WED, "B")], FRI), "C");
+  // A fourth session in the same week wraps round.
+  assert.equal(
+    nextDayCode(codes, [trained(MON, "A"), trained(WED, "B"), trained(FRI, "C")], "2026-12-05"),
+    "A",
+  );
+  assert.equal(nextDayCode([], [], MON), null);
+});
+
+test("back after time off on a Wednesday: A, then B, then A again on Monday", () => {
+  // Last trained weeks ago, on a B day.
+  const history = [trained("2026-11-02", "B")];
+  assert.equal(nextDayCode(codes, history, WED), "A");
+  const wed = [...history, trained(WED, "A")];
+  assert.equal(nextDayCode(codes, wed, FRI), "B");
+  const fri = [...wed, trained(FRI, "B")];
+  // Only two workouts that week; the next week starts at A, not C.
+  assert.equal(nextDayCode(codes, fri, "2026-12-07"), "A");
+});
+
+test("a week left unfinished does not carry over", () => {
+  // A and B last week, C skipped: Monday is A.
+  assert.equal(nextDayCode(codes, [trained("2026-11-23", "A"), trained("2026-11-25", "B")], MON), "A");
+});
+
+test("a day picked by hand moves the rotation on from there", () => {
+  // Chose C on Monday: next is A (wrapping), then B.
+  assert.equal(nextDayCode(codes, [trained(MON, "C")], WED), "A");
+  // A day since removed from the plan starts the week's rotation over.
+  assert.equal(nextDayCode(codes, [trained(MON, "D")], WED), "A");
+});
+
+test("this week's progress shows which days are done", async () => {
+  const { weekProgress } = await import("@/lib/workouts");
+  assert.deepEqual(
+    weekProgress(codes, [trained("2026-11-27", "C"), trained(WED, "A")], FRI),
+    [
+      { code: "A", done: true },
+      { code: "B", done: false },
+      { code: "C", done: false },
+    ],
+  );
 });
 
 const set = (set_number: number, target: string, reps: number, weight_kg = 60): LoggedSet => ({
