@@ -1,32 +1,39 @@
 -- ============================================================================
--- Style: links to the style and grooming videos worth keeping, grouped into
--- outfits, colours, hair, skincare and cologne. Only the link is stored, with
--- its title and a thumbnail where the site offers one - nothing is played or
--- copied into the app.
+-- Style: what you are building your look from, grouped into outfits,
+-- colours, hair, skincare and cologne. Each item is either
+--   - a link to a video or post, stored with its title and a thumbnail where
+--     the site offers one (nothing is played or copied into the app), or
+--   - a note: typed, scanned from photos of handwritten notes, or simply with
+--     photos attached. Photos live in the private notes bucket from 0010.
 --
 -- Adds one table. Nothing you already have is changed. Safe to run more than
 -- once.
 -- ============================================================================
 
-create table if not exists public.style_links (
+create table if not exists public.style_items (
   id             uuid primary key default gen_random_uuid(),
   user_id        uuid not null references auth.users (id) on delete cascade,
   "group"        text not null default 'outfits'
                    check ("group" in ('outfits', 'colours', 'hair', 'skincare', 'cologne')),
-  url            text not null check (url ~* '^https?://' and length(url) <= 2000),
+  kind           text not null default 'link' check (kind in ('link', 'note')),
+  -- A link has an address; a note has none.
+  url            text check (url is null or (url ~* '^https?://' and length(url) <= 2000)),
   title          text not null check (length(trim(title)) between 1 and 300),
   author         text,
   thumbnail_url  text check (thumbnail_url is null or thumbnail_url ~* '^https://'),
-  note           text,
+  -- A link's note, or a note's text.
+  body           text,
+  image_paths    text[] not null default '{}',
   created_at     timestamptz not null default now(),
-  updated_at     timestamptz not null default now()
+  updated_at     timestamptz not null default now(),
+  check ((kind = 'link') = (url is not null))
 );
 
-create index if not exists style_links_user_idx on public.style_links (user_id, "group", created_at desc);
+create index if not exists style_items_user_idx on public.style_items (user_id, "group", created_at desc);
 
 do $$
 declare
-  t text := 'style_links';
+  t text := 'style_items';
 begin
   execute format('drop trigger if exists %1$s_touch_updated_at on public.%1$s', t);
   execute format(

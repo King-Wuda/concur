@@ -136,8 +136,8 @@ export default async function HomePage() {
         styleLinks === null
           ? "Outfits, colours, hair, skincare, cologne"
           : styleLinks > 0
-            ? `${styleLinks} saved link${styleLinks === 1 ? "" : "s"}`
-            : "Save your first link",
+            ? `${styleLinks} saved`
+            : "Save your first link or note",
       detail: styleLinks === null ? "Needs one database step" : "Outfits, colours, hair, skincare, cologne",
     },
     {

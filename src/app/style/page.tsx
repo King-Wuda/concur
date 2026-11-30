@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 
 import { StyleBoard } from "@/components/style/StyleBoard";
 import { createClient } from "@/lib/supabase/server";
-import { listStyleLinks, StyleNotSetUpError } from "@/lib/style-data";
+import { listStyleItems, StyleNotSetUpError, stylePhotoUrls } from "@/lib/style-data";
 
 export const metadata = { title: "Style - Concur" };
 
@@ -13,9 +13,9 @@ export default async function StylePage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  let links;
+  let items;
   try {
-    links = await listStyleLinks(supabase, user.id);
+    items = await listStyleItems(supabase, user.id);
   } catch (error) {
     if (error instanceof StyleNotSetUpError) {
       return (
@@ -23,7 +23,7 @@ export default async function StylePage() {
           <h2 className="font-semibold">This needs one database step</h2>
           <p className="text-sm text-ink-secondary">
             Run <code>supabase/migrations/0011_style.sql</code> in the Supabase SQL editor. It only
-            adds a new table for your saved links - nothing you already have is touched. Then
+            adds a new table for your saved links and notes - nothing you already have is touched. Then
             reload this page.
           </p>
         </section>
@@ -37,10 +37,15 @@ export default async function StylePage() {
       <header className="space-y-1">
         <h1>Style</h1>
         <p className="text-sm text-ink-secondary">
-          The looks, grooming and scents of who you are becoming. Links open where they live.
+          The looks, grooming and scents of who you are becoming: links to what inspires you, and
+          your own notes.
         </p>
       </header>
-      <StyleBoard links={links} />
+      <StyleBoard
+        items={items}
+        photoUrls={await stylePhotoUrls(supabase, items)}
+        userId={user.id}
+      />
     </div>
   );
 }

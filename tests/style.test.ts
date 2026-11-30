@@ -5,6 +5,7 @@ import {
   fallbackTitle,
   matchesStyleSearch,
   normaliseUrl,
+  noteTitle,
   oembedEndpoint,
   providerOf,
   sourceLabel,
@@ -51,10 +52,20 @@ test("search looks through the title, channel, note and site", () => {
   const link = {
     title: "How to get a low taper fade",
     author: "Barber Joe",
-    note: "Ask for a 2 on the sides",
+    body: "Ask for a 2 on the sides",
     url: "https://youtu.be/abc",
   };
   assert.equal(matchesStyleSearch(link, "taper youtube"), true);
   assert.equal(matchesStyleSearch(link, "joe sides"), true);
   assert.equal(matchesStyleSearch(link, "cologne"), false);
+  const note = { title: "Signature scents", author: null, body: "Bleu de Chanel for work", url: null };
+  assert.equal(matchesStyleSearch(note, "chanel note"), true);
+});
+
+test("a note with no title is named from its first line", () => {
+  assert.equal(noteTitle("  Capsule wardrobe ", "anything"), "Capsule wardrobe");
+  assert.equal(noteTitle("", "\n- Navy suit, white shirt\n- Brown brogues"), "Navy suit, white shirt");
+  assert.equal(noteTitle(null, "## Colours that suit me"), "Colours that suit me");
+  assert.equal(noteTitle(null, ""), "Style note");
+  assert.equal(noteTitle(null, "x".repeat(100)).length, 80);
 });

@@ -20,8 +20,11 @@ type Phase = { kind: "idle" } | { kind: "uploading"; done: number; of: number } 
 export function NoteScanner({
   userId,
   onScanned,
+  allowPlainPhotos = false,
 }: {
   userId: string;
+  /** Also offer adding photos as they are, with nothing typed out. */
+  allowPlainPhotos?: boolean;
   /** Called with the stored photos, and the text when it could be read. */
   onScanned: (result: {
     paths: string[];
@@ -35,12 +38,14 @@ export function NoteScanner({
   const [warning, setWarning] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
+  const plainRef = useRef<HTMLInputElement>(null);
   const busy = phase.kind !== "idle";
 
-  async function scan(list: FileList | null) {
+  async function scan(list: FileList | null, transcribe = true) {
     const files = Array.from(list ?? []);
     if (fileRef.current) fileRef.current.value = "";
     if (cameraRef.current) cameraRef.current.value = "";
+    if (plainRef.current) plainRef.current.value = "";
     if (files.length === 0) return;
     setError(null);
     setWarning(null);
@@ -73,6 +78,12 @@ export function NoteScanner({
       setPhase({ kind: "idle" });
       setError(cause instanceof Error ? cause.message : "Could not upload that photo.");
       if (paths.length > 0) onScanned({ paths, previews, text: null, suggestedTitle: null });
+      return;
+    }
+
+    if (!transcribe) {
+      onScanned({ paths, previews, text: null, suggestedTitle: null });
+      setPhase({ kind: "idle" });
       return;
     }
 
@@ -139,13 +150,29 @@ export function NoteScanner({
             onChange={(e) => scan(e.target.files)}
           />
         </label>
+        {allowPlainPhotos && (
+          <label className={`btn ${busy ? "pointer-events-none opacity-55" : ""}`}>
+            Add photos
+            <input
+              ref={plainRef}
+              type="file"
+              accept="image/*"
+              multiple
+              className="sr-only"
+              disabled={busy}
+              onChange={(e) => scan(e.target.files, false)}
+            />
+          </label>
+        )}
       </div>
       <p className="text-xs text-ink-muted" aria-live="polite">
         {phase.kind === "uploading"
           ? `Uploading ${phase.done} of ${phase.of}…`
           : phase.kind === "reading"
             ? `Typing out ${phase.pages === 1 ? "the page" : `${phase.pages} pages`}… this takes a few seconds.`
-            : `Up to ${MAX_PAGES} pages at once. The text is added below for you to check.`}
+            : allowPlainPhotos
+              ? `Scanning types out handwritten notes (up to ${MAX_PAGES} pages at once). Add photos keeps pictures as they are.`
+              : `Up to ${MAX_PAGES} pages at once. The text is added below for you to check.`}
       </p>
       {warning && <p className="text-sm text-warning">{warning}</p>}
       {error && <p className="text-sm text-critical">{error}</p>}

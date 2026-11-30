@@ -1,6 +1,7 @@
 /**
- * Style: saved links to style and grooming videos. Pure helpers; the database
- * side is in style-data.ts and the title lookup in style-lookup.ts.
+ * Style: saved links to style and grooming videos, and your own style notes.
+ * Pure helpers; the database side is in style-data.ts and the title lookup in
+ * style-lookup.ts.
  */
 
 export const STYLE_GROUPS = [
@@ -21,16 +22,34 @@ export function styleGroupLabel(group: StyleGroup): string {
   return STYLE_GROUPS.find((g) => g.id === group)?.label ?? group;
 }
 
-export type StyleLink = {
+export type StyleItem = {
   id: string;
   group: StyleGroup;
-  url: string;
+  kind: "link" | "note";
+  /** Set for a link, null for a note. */
+  url: string | null;
   title: string;
   author: string | null;
   thumbnail_url: string | null;
-  note: string | null;
+  /** A link's note, or a note's text. */
+  body: string | null;
+  image_paths: string[];
   created_at: string;
 };
+
+/**
+ * A note's title: the one given, else its first line, else a plain label.
+ */
+export function noteTitle(title: string | null | undefined, body: string | null | undefined): string {
+  const given = title?.trim();
+  if (given) return given.slice(0, 300);
+  const firstLine = (body ?? "")
+    .split("\n")
+    .map((line) => line.replace(/^[-*#\d.\s]+/, "").trim())
+    .find(Boolean);
+  if (!firstLine) return "Style note";
+  return firstLine.length <= 80 ? firstLine : `${firstLine.slice(0, 79).trimEnd()}…`;
+}
 
 /**
  * Tidies a pasted link: trims it, adds https:// when it was left off, and
@@ -121,9 +140,13 @@ export function fallbackTitle(url: string): string {
   }
 }
 
-export function matchesStyleSearch(link: Pick<StyleLink, "title" | "author" | "note" | "url">, query: string) {
+export function matchesStyleSearch(
+  item: Pick<StyleItem, "title" | "author" | "body" | "url">,
+  query: string,
+) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
-  const haystack = `${link.title}\n${link.author ?? ""}\n${link.note ?? ""}\n${sourceLabel(link.url)}`.toLowerCase();
+  const source = item.url ? sourceLabel(item.url) : "note";
+  const haystack = `${item.title}\n${item.author ?? ""}\n${item.body ?? ""}\n${source}`.toLowerCase();
   return words.every((word) => haystack.includes(word));
 }

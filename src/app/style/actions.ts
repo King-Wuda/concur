@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import * as z from "zod";
 
 import { createClient } from "@/lib/supabase/server";
-import { normaliseUrl, STYLE_GROUPS } from "@/lib/style";
+import { normaliseUrl, noteTitle, STYLE_GROUPS } from "@/lib/style";
 import { isMissing } from "@/lib/style-data";
 import { lookupLinkDetails } from "@/lib/style-lookup";
 
@@ -14,6 +14,7 @@ export type ActionResult = { ok: true } | { ok: false; error: string };
 
 const Id = z.string().uuid();
 const Group = z.enum(STYLE_GROUPS.map((g) => g.id) as [string, ...string[]]);
+const Photos = z.array(z.string().min(1).max(400)).max(30);
 
 async function session() {
   const supabase = await createClient();
@@ -45,28 +46,64 @@ function revalidateStyle() {
   revalidatePath("/style");
 }
 
-const AddInput = z.object({
+const LinkInput = z.object({
   url: z.string().max(2000),
   group: Group,
   note: z.string().trim().max(2000).nullable(),
 });
 
 /** Saves a link, named from the video's own title where the site gives one. */
-export async function addStyleLink(input: z.infer<typeof AddInput>): Promise<ActionResult> {
+export async function addStyleLink(input: z.infer<typeof LinkInput>): Promise<ActionResult> {
   try {
-    const values = AddInput.parse(input);
+    const values = LinkInput.parse(input);
     const url = normaliseUrl(values.url);
     if (!url) return { ok: false, error: "That doesn't look like a link. Paste the whole address." };
     const { supabase, userId } = await session();
     const details = await lookupLinkDetails(url);
-    const { error } = await supabase.from("style_links").insert({
+    const { error } = await supabase.from("style_items").insert({
       user_id: userId,
       group: values.group,
+      kind: "link",
       url,
       title: details.title,
       author: details.author,
       thumbnail_url: details.thumbnail_url,
-      note: values.note || null,
+      body: values.note || null,
+    });
+    if (error) throw error;
+    revalidateStyle();
+    return { ok: true };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+const NoteInput = z.object({
+  group: Group,
+  title: z.string().trim().max(300).nullable(),
+  body: z.string().max(50000),
+  image_paths: Photos,
+});
+
+/** Saves a style note: typed, scanned, or just photos. */
+export async function addStyleNote(input: z.infer<typeof NoteInput>): Promise<ActionResult> {
+  try {
+    const values = NoteInput.parse(input);
+    const { supabase, userId } = await session();
+    if (values.image_paths.some((path) => !path.startsWith(`${userId}/`))) {
+      return { ok: false, error: "One of those photos is not yours." };
+    }
+    if (!values.body.trim() && values.image_paths.length === 0) {
+      return { ok: false, error: "Write something, or add a photo." };
+    }
+    const { error } = await supabase.from("style_items").insert({
+      user_id: userId,
+      group: values.group,
+      kind: "note",
+      url: null,
+      title: noteTitle(values.title, values.body),
+      body: values.body.trim() || null,
+      image_paths: values.image_paths,
     });
     if (error) throw error;
     revalidateStyle();
@@ -78,11 +115,13 @@ export async function addStyleLink(input: z.infer<typeof AddInput>): Promise<Act
 
 const UpdateInput = z.object({
   group: Group,
-  title: z.string().trim().min(1, "Give it a name.").max(300),
-  note: z.string().trim().max(2000).nullable(),
+  title: z.string().trim().max(300).nullable(),
+  body: z.string().max(50000).nullable(),
+  /** Notes only: the photos to keep. */
+  image_paths: Photos.optional(),
 });
 
-export async function updateStyleLink(
+export async function updateStyleItem(
   id: string,
   input: z.infer<typeof UpdateInput>,
 ): Promise<ActionResult> {
@@ -90,12 +129,36 @@ export async function updateStyleLink(
     Id.parse(id);
     const values = UpdateInput.parse(input);
     const { supabase, userId } = await session();
+    const { data: before, error: readError } = await supabase
+      .from("style_items")
+      .select("kind, image_paths")
+      .eq("user_id", userId)
+      .eq("id", id)
+      .maybeSingle();
+    if (readError) throw readError;
+    if (!before) return { ok: false, error: "That item no longer exists." };
+
+    const isNote = before.kind === "note";
+    const kept = isNote ? (values.image_paths ?? (before.image_paths as string[])) : [];
+    if (kept.some((path) => !path.startsWith(`${userId}/`))) {
+      return { ok: false, error: "One of those photos is not yours." };
+    }
+    const body = values.body?.trim() || null;
+    if (isNote && !body && kept.length === 0) {
+      return { ok: false, error: "A note needs some text or a photo. Delete it instead?" };
+    }
+    const title = isNote ? noteTitle(values.title, body) : values.title?.trim();
+    if (!title) return { ok: false, error: "Give it a name." };
+
     const { error } = await supabase
-      .from("style_links")
-      .update({ group: values.group, title: values.title, note: values.note || null })
+      .from("style_items")
+      .update({ group: values.group, title, body, ...(isNote ? { image_paths: kept } : {}) })
       .eq("user_id", userId)
       .eq("id", id);
     if (error) throw error;
+
+    const dropped = ((before.image_paths as string[]) ?? []).filter((path) => !kept.includes(path));
+    if (isNote && dropped.length > 0) await supabase.storage.from("notes").remove(dropped);
     revalidateStyle();
     return { ok: true };
   } catch (error) {
@@ -103,12 +166,20 @@ export async function updateStyleLink(
   }
 }
 
-export async function deleteStyleLink(id: string): Promise<ActionResult> {
+export async function deleteStyleItem(id: string): Promise<ActionResult> {
   try {
     Id.parse(id);
     const { supabase, userId } = await session();
-    const { error } = await supabase.from("style_links").delete().eq("user_id", userId).eq("id", id);
+    const { data, error } = await supabase
+      .from("style_items")
+      .delete()
+      .eq("user_id", userId)
+      .eq("id", id)
+      .select("image_paths")
+      .maybeSingle();
     if (error) throw error;
+    const paths = (data?.image_paths as string[] | undefined) ?? [];
+    if (paths.length > 0) await supabase.storage.from("notes").remove(paths);
     revalidateStyle();
     return { ok: true };
   } catch (error) {
