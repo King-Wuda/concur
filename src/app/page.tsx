@@ -78,14 +78,14 @@ export default async function HomePage() {
       href: "/budget",
       name: "Budget",
       icon: ChartIcon,
+      // An overspend is kept for inside Budget, not announced on Home.
       glance:
         budget.remaining < 0
-          ? `Overspent ${formatRand(Math.abs(budget.remaining))}`
+          ? formatMonthLong(budget.monthKey)
           : `${formatRand(budget.remaining)} left to save`,
-      detail: `${formatMonthLong(budget.monthKey)} · ${budget.receiptCount} receipt${
-        budget.receiptCount === 1 ? "" : "s"
-      }`,
-      tone: budget.remaining < 0 ? "critical" : undefined,
+      detail: `${budget.remaining < 0 ? "" : `${formatMonthLong(budget.monthKey)} · `}${
+        budget.receiptCount
+      } receipt${budget.receiptCount === 1 ? "" : "s"}`,
     },
     {
       href: "/workouts",
