@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { isSupportedMimeType, normaliseExtraction } from "@/lib/extract";
+import { isSupportedMimeType, normaliseExtraction, normaliseScan } from "@/lib/extract";
 
 /** The model's raw shape, before tidying. */
 function raw(overrides: Record<string, unknown> = {}) {
@@ -108,4 +108,51 @@ test("only the formats Claude can read are accepted", () => {
   assert.ok(isSupportedMimeType("application/pdf"));
   assert.ok(!isSupportedMimeType("image/heic"));
   assert.ok(!isSupportedMimeType("text/plain"));
+});
+
+/* ------------------------------------------------- one image, many receipts -- */
+
+test("a banking screenshot keeps each transaction as its own receipt, on its own date", () => {
+  const scan = normaliseScan({
+    receipts: [
+      raw({ store_name: "CHECKERS SANDTON", date: "2026-09-15", total: 412.85, line_items: [] }),
+      raw({ store_name: "ENGEN RIVONIA", date: "2026-09-15", total: 650, line_items: [] }),
+      raw({ store_name: "NETFLIX.COM", date: "2026-09-14", total: 199, line_items: [] }),
+    ],
+    money_in: [],
+  });
+
+  assert.deepEqual(
+    scan.receipts.map((r) => [r.store_name, r.date, r.total]),
+    [
+      ["CHECKERS SANDTON", "2026-09-15", 412.85],
+      ["ENGEN RIVONIA", "2026-09-15", 650],
+      ["NETFLIX.COM", "2026-09-14", 199],
+    ],
+  );
+});
+
+test("money in is tidied: positive amounts, trimmed names, real dates only", () => {
+  const scan = normaliseScan({
+    receipts: [],
+    money_in: [
+      { source: "  ACME SALARY ", date: "2026-09-14", amount: 28500 },
+      { source: "J Mokoena", date: "14/09", amount: -350.004 },
+      { source: "", date: null, amount: 0 },
+    ],
+  });
+
+  assert.deepEqual(scan.money_in, [
+    { source: "ACME SALARY", date: "2026-09-14", amount: 28500 },
+    // Printed with a minus by some banking apps; still money received.
+    { source: "J Mokoena", date: null, amount: 350 },
+  ]);
+});
+
+test("a receipt with nothing on it is dropped as a misread", () => {
+  const scan = normaliseScan({
+    receipts: [raw(), raw({ total: 0, line_items: [] })],
+    money_in: [],
+  });
+  assert.equal(scan.receipts.length, 1);
 });

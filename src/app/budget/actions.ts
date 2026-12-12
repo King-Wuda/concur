@@ -417,9 +417,18 @@ export async function deleteReceipt(id: string): Promise<ActionResult> {
 
     const path = existing.data?.image_path as string | null | undefined;
     if (path) {
+      // One screenshot can hold several transactions, each saved as its own
+      // receipt pointing at the same file: keep it while any of them remain.
+      const sharing = await supabase
+        .from("receipts")
+        .select("id", { count: "exact", head: true })
+        .eq("image_path", path)
+        .eq("user_id", userId);
       // Best effort: a leftover file is untidy but not a failure worth
       // surfacing once the receipt itself is gone.
-      await supabase.storage.from("receipts").remove([path]);
+      if (!sharing.error && (sharing.count ?? 0) === 0) {
+        await supabase.storage.from("receipts").remove([path]);
+      }
     }
 
     revalidateMonth();

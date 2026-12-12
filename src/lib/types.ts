@@ -97,6 +97,19 @@ export type ExtractedLineItem = {
   category: Category;
 };
 
+/** Money received, read off a list of transactions. */
+export type ExtractedMoneyIn = {
+  source: string;
+  date: string | null;
+  amount: number;
+};
+
+/** Everything read from one image: one receipt or several, and any money in. */
+export type ExtractedScan = {
+  receipts: ExtractedReceipt[];
+  money_in: ExtractedMoneyIn[];
+};
+
 export type ExtractedReceipt = {
   store_name: string;
   date: string | null;

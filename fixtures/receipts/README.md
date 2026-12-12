@@ -1,12 +1,13 @@
 # Receipt fixtures
 
-Two synthetic receipts for exercising the extraction pipeline by hand:
+Synthetic receipts for exercising the extraction pipeline by hand:
 
 | File | What it tests |
 |---|---|
 | `till-slip.png` | A Checkers till slip with a per-item discount, a VAT line and a **R250 gift card**. The printed total is R787.26; the amount that should be logged is the R537.26 actually paid. |
 | `uber-trip.png` | A single Uber trip receipt, the kind the app shows after one ride: fare breakdown, a **promotion**, booking fee, and a card payment row. The printed trip fare is R45.00; what was charged is R38.52. |
-| `uber-history.png` | An Uber trip history mixing three trips with a **KFC** and a **Pizza Perfect** order. The trips belong in Transport, the food in Chill — from one image. |
+| `uber-history.png` | An Uber trip history mixing three trips with a **KFC** and a **Pizza Perfect** order. Each trip and order is **its own receipt** on its own date; the trips belong in Transport, the food in Chill. |
+| `bank-app.png` | A banking app's transaction list across four days: four card purchases and debit orders (two on the **same day**), a **salary** and a **payment received**, and a **transfer to savings**. Each purchase is its own receipt; the two credits are money in; the transfer is ignored. |
 
 ```bash
 npm run try:extract
@@ -34,7 +35,9 @@ checks. Only rules the brief actually states are asserted:
 |---|---|
 | `till-slip.png` | Total is the **R537.26 paid**, not the R787.26 printed · nappies are Lily · the basket discount is netted off the mince (R104.39) · no subtotal, VAT or change row is treated as a line item |
 | `uber-trip.png` | Total is the **R38.52 charged**, not the R45.00 trip fare · the trip is **Transport** · the subtotal, total and card rows are not treated as line items |
-| `uber-history.png` | Total is R693.30 · dated with the **latest** trip, 15 September · trips are **Transport** (R350.30) · the KFC and Pizza Perfect orders are **Chill** (R343.00) |
+| `uber-history.png` | **Five receipts** coming to R693.30 · each dated on its own day (12, 12, 12, 14, 15 September) · trips are **Transport** (R350.30) · the KFC and Pizza Perfect orders are **Chill** (R343.00) |
+| `bank-app.png` | **Four receipts**, two of them on 15 September · R1,449.35 in all, the savings transfer left out · each in its merchant's category · the salary and the payment received are **money in** (R28,850.00), on their own dates |
+| `till-slip.png`, `uber-trip.png` | Read as **one** receipt, not split |
 | all three | No note complaining that the date is in another month. They are read as if October were on screen — the catch-up case — and each is filed under the month on its own date, so such a note would only flag every catch-up receipt as needing a look. |
 
 **The Purity baby food is deliberately not checked.** Tinned baby food bought at

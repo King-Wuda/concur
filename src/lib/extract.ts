@@ -4,11 +4,13 @@ import * as z from "zod";
 
 import { CATEGORIES, toCategory } from "@/lib/categories";
 import { round2, sum } from "@/lib/money";
-import type { ExtractedReceipt } from "@/lib/types";
+import type { ExtractedMoneyIn, ExtractedReceipt, ExtractedScan } from "@/lib/types";
 
 /**
- * Reads a receipt photo or PDF with Claude and returns a structured draft the
- * user can review. Nothing here writes to the database - the draft is only a
+ * Reads a receipt photo, screenshot or PDF with Claude and returns structured
+ * drafts the user can review: one receipt for a till slip, or one per
+ * transaction for a screenshot listing several (a banking app, an Uber
+ * history), plus any money that came in. Nothing here writes to the database - the draft is only a
  * proposal until the user confirms it in the review screen.
  */
 
@@ -81,8 +83,8 @@ export const ReceiptSchema = z.object({
     .string()
     .nullable()
     .describe(
-      "Purchase date as YYYY-MM-DD; the latest one if several are shown. " +
-        "Null only if the receipt shows no date at all.",
+      "Purchase date as YYYY-MM-DD. For a transaction in a list, that " +
+        "transaction's own date. Null only if no date is shown for it at all.",
     ),
   total: z
     .number()
@@ -107,6 +109,29 @@ export const ReceiptSchema = z.object({
       "One short sentence for the user only if something needs their attention " +
         "(unreadable line, missing total, split payment). Otherwise null.",
     ),
+});
+
+export const MoneyInSchema = z.object({
+  source: z
+    .string()
+    .describe("Who or what it came from, as shown, tidied - e.g. 'Salary - Acme', 'J Smith'."),
+  date: z
+    .string()
+    .nullable()
+    .describe("Date it came in as YYYY-MM-DD, or null if none is shown."),
+  amount: z.number().describe("Amount received in rand, as a positive number."),
+});
+
+/** Everything one image holds: receipts going out, and money coming in. */
+export const ScanSchema = z.object({
+  receipts: z
+    .array(ReceiptSchema)
+    .describe(
+      "One entry per receipt. A till slip is one; a list of transactions is one per transaction.",
+    ),
+  money_in: z
+    .array(MoneyInSchema)
+    .describe("Money received shown in a list of transactions. Empty for a till slip."),
 });
 
 export const SYSTEM_PROMPT = `You read South African till slips, invoices, and payment
@@ -142,17 +167,42 @@ Categories - use exactly these six:
 Important classification rule: a food order that appears inside a ride-hailing
 or delivery app screenshot (for example KFC or Pizza Perfect in an Uber or Bolt
 history) is Chill, not Transport. Only the actual trip fares in such a
-screenshot are Transport. If one screenshot mixes trips and food orders, set the
-receipt category from what dominates the amount and categorise each line item on
-its own merits.
+screenshot are Transport. Each order and each trip is its own receipt, so each
+gets its own category.
 
-Dates: use the purchase date printed on the receipt. If it shows several dates
-- a history of trips or orders - use the latest of them. Receipts are often
-filed days or weeks after the purchase, so never comment on how the date relates
-to today or to any month; that is expected and is handled elsewhere.
+In a banking app, categorise each transaction by its merchant: a supermarket is
+Groceries, a fuel station or Uber trip is Transport, a restaurant or takeaway is
+Chill, Netflix or a gym debit order is Subscriptions.
+
+One image can hold several receipts:
+- A till slip, invoice or a single trip/order receipt is ONE receipt, with its
+  purchased items as line items - even if it prints more than one date.
+- A list of separate transactions - a banking app's transaction history, a bank
+  statement, a card's recent activity, an Uber, Bolt or delivery-app history - is
+  one receipt PER TRANSACTION, even when two happened on the same day. Each gets
+  its own merchant, its own date and its own amount, with a single line item for
+  the transaction itself (the description as shown, tidied). Never merge
+  separate transactions into one receipt and never add them up.
+- Return the receipts in the order they appear in the image.
+
+Money coming in: in a list of transactions, a credit - salary, someone paying
+or sending money, a refund, a reversal - is not spending. Put each one in
+money_in rather than receipts. Pending holds, declined transactions, balances
+and running totals are neither: leave them out.
+
+Ignore transfers between the person's own accounts (for example "Transfer to
+Savings") in both lists.
+
+Dates: use the date printed for each receipt or transaction. In a list where a
+date heading ("Today", "Yesterday", "3 Dec") sits above several transactions,
+every transaction under it has that date; resolve "Today" and "Yesterday" from
+today's date. Receipts are often filed days or weeks after the purchase, so
+never comment on how a date relates to today or to any month; that is expected
+and is handled elsewhere.
 
 Be accurate rather than complete: if a figure is genuinely unreadable, leave the
-line out, set confidence to low, and say so in notes. Never invent an amount.`;
+line out, set confidence to low, and say so in notes. Never invent an amount.
+If the image holds no receipt or transaction at all, return both lists empty.`;
 
 let cachedClient: Anthropic | null = null;
 
@@ -254,16 +304,16 @@ export function receiptInstruction(
   today: string = new Date().toISOString().slice(0, 10),
 ): string {
   return [
-    "Extract this receipt.",
+    "Extract every receipt and transaction in this image.",
     `Today is ${today}.`,
     // Only a tiebreak for a date printed without its year or month. Each receipt
     // is filed under the month on its own date, so a slip from another month is
     // normal - catching up on last week's pile - and not worth a note.
     monthHint
-      ? `If the date is missing its month or year, assume it falls in or near ${monthHint}.` +
+      ? `If a date is missing its month or year, assume it falls in or near ${monthHint}.` +
         " A receipt dated in a different month is expected and needs no note."
       : null,
-    "If the receipt shows no date at all, return null for date rather than guessing.",
+    "If no date is shown for one, return null for its date rather than guessing.",
   ]
     .filter(Boolean)
     .join(" ");
@@ -274,7 +324,7 @@ export async function extractReceipt({
   mimeType,
   monthHint,
   model = MODEL,
-}: ExtractInput): Promise<ExtractedReceipt> {
+}: ExtractInput): Promise<ExtractedScan> {
   const instruction = receiptInstruction(monthHint);
 
   let message;
@@ -288,7 +338,7 @@ export async function extractReceipt({
         // parameter outright - so it is only sent where it is understood,
         // which keeps RECEIPT_MODEL free to name any current model.
         ...(SUPPORTS_EFFORT.test(model) ? { effort: "medium" as const } : {}),
-        format: zodOutputFormat(ReceiptSchema),
+        format: zodOutputFormat(ScanSchema),
       },
       messages: [
         {
@@ -314,14 +364,35 @@ export async function extractReceipt({
     );
   }
 
-  const parsed = message.parsed_output;
-  if (!parsed) {
+  const scan = message.parsed_output ? normaliseScan(message.parsed_output) : null;
+  if (!scan || (scan.receipts.length === 0 && scan.money_in.length === 0)) {
     throw new ExtractionError(
       "Could not read a receipt in that file. Check that the whole slip is in frame and in focus.",
     );
   }
+  return scan;
+}
 
-  return normaliseExtraction(parsed);
+/**
+ * Tidies a whole image's worth: each receipt as below, empty ones dropped (a
+ * receipt with no amount and nothing on it is a misread, not a purchase), and
+ * money in kept only where an amount was actually read.
+ */
+export function normaliseScan(parsed: z.infer<typeof ScanSchema>): ExtractedScan {
+  const receipts = parsed.receipts
+    .map(normaliseExtraction)
+    .filter((receipt) => receipt.total !== 0 || receipt.line_items.length > 0);
+
+  const moneyIn: ExtractedMoneyIn[] = parsed.money_in
+    .map((entry) => ({
+      source: entry.source.trim() || "Money in",
+      date: normaliseDate(entry.date),
+      // Some banking apps print credits with a plus, some with a minus.
+      amount: round2(Math.abs(entry.amount)),
+    }))
+    .filter((entry) => entry.amount > 0);
+
+  return { receipts, money_in: moneyIn };
 }
 
 /**

@@ -11,7 +11,8 @@ import { isMonthKey } from "@/lib/month";
 import { createClient } from "@/lib/supabase/server";
 
 /**
- * Reads an already-uploaded receipt and returns a draft for the user to review.
+ * Reads an already-uploaded receipt or screenshot and returns drafts for the
+ * user to review - several when it lists separate transactions.
  * The file is fetched from private storage server-side, so the image itself
  * never travels through this request body - which also keeps phone photos well
  * clear of the serverless request size limit.
@@ -76,12 +77,12 @@ export async function POST(request: NextRequest) {
   const base64 = Buffer.from(await blob.arrayBuffer()).toString("base64");
 
   try {
-    const receipt = await extractReceipt({
+    const scan = await extractReceipt({
       base64,
       mimeType,
       monthHint: body.monthKey,
     });
-    return NextResponse.json({ receipt });
+    return NextResponse.json({ scan });
   } catch (error) {
     if (error instanceof ExtractionUnavailableError) {
       // 503: the receipt is fine, the service behind it is not. The message is

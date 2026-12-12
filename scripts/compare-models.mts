@@ -17,12 +17,12 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 
 import {
-  ReceiptSchema,
+  ScanSchema,
   SYSTEM_PROMPT,
-  normaliseExtraction,
+  normaliseScan,
   receiptInstruction,
 } from "@/lib/extract";
-import type { ExtractedReceipt } from "@/lib/types";
+import type { ExtractedReceipt, ExtractedScan } from "@/lib/types";
 import { round2, sum } from "@/lib/money";
 
 /** Dollars per million tokens, from https://anthropic.com/pricing */
@@ -52,7 +52,10 @@ type Fixture = {
 };
 
 type Result = {
+  scan: ExtractedScan;
+  /** The first receipt read; the one that matters for a till slip. */
   receipt: ExtractedReceipt;
+  /** Category totals across every receipt read from the image. */
   totals: Record<string, number>;
 };
 
@@ -66,11 +69,22 @@ const near = (a: number, b: number) => Math.abs(a - b) < 0.005;
  */
 const noMonthComplaint = {
   name: "no note complaining the date is in another month",
-  ok: ({ receipt }: Result) =>
-    !/outside|filing month|filed under|different month|current month|differs from|not (the )?october/i.test(
-      receipt.notes ?? "",
+  ok: ({ scan }: Result) =>
+    scan.receipts.every(
+      (receipt) =>
+        !/outside|filing month|filed under|different month|current month|differs from|not (the )?october/i.test(
+          receipt.notes ?? "",
+        ),
     ),
 };
+
+/** A till slip or single trip stays one receipt, however many dates it prints. */
+const oneReceipt = {
+  name: "read as one receipt, not split",
+  ok: ({ scan }: Result) => scan.receipts.length === 1 && scan.money_in.length === 0,
+};
+
+const spentTotal = (scan: ExtractedScan) => round2(sum(scan.receipts.map((r) => r.total)));
 
 const FIXTURES: Fixture[] = [
   {
@@ -102,6 +116,7 @@ const FIXTURES: Fixture[] = [
             /^(subtotal|vat|total|change|card payment)/i.test(item.item_name.trim()),
           ),
       },
+      oneReceipt,
       noMonthComplaint,
     ],
   },
@@ -131,6 +146,7 @@ const FIXTURES: Fixture[] = [
             /^(subtotal|total|visa|mastercard|payment)/i.test(item.item_name.trim()),
           ),
       },
+      oneReceipt,
       noMonthComplaint,
     ],
   },
@@ -138,14 +154,19 @@ const FIXTURES: Fixture[] = [
     file: "uber-history.png",
     checks: [
       {
-        name: "total is R693.30",
-        ok: ({ receipt }) => near(receipt.total, 693.3),
+        name: "split into five receipts, one per trip or order",
+        ok: ({ scan }) => scan.receipts.length === 5,
       },
       {
-        // Spans 12-15 September; a missing date would otherwise be filled in
-        // with a day in whatever month is on screen.
-        name: "dated with the latest trip, 15 September",
-        ok: ({ receipt }) => receipt.date === "2026-09-15",
+        name: "together they come to R693.30, with no total row as a receipt",
+        ok: ({ scan }) => near(spentTotal(scan), 693.3),
+      },
+      {
+        // 12, 12, 12, 14 and 15 September.
+        name: "each is dated on its own day",
+        ok: ({ scan }) =>
+          scan.receipts.map((r) => r.date).sort().join() ===
+          "2026-09-12,2026-09-12,2026-09-12,2026-09-14,2026-09-15",
       },
       {
         // The rule from the brief: food delivery inside a ride-hailing
@@ -156,6 +177,42 @@ const FIXTURES: Fixture[] = [
       {
         name: "the KFC and Pizza Perfect orders are Chill (R343.00)",
         ok: ({ totals }) => near(totals.Chill ?? 0, 343),
+      },
+      noMonthComplaint,
+    ],
+  },
+  {
+    file: "bank-app.png",
+    checks: [
+      {
+        // Two on the 15th: same-day transactions are still separate receipts.
+        name: "four purchases, one receipt each, two of them on the same day",
+        ok: ({ scan }) =>
+          scan.receipts.map((r) => r.date).sort().join() ===
+          "2026-09-12,2026-09-14,2026-09-15,2026-09-15",
+      },
+      {
+        name: "they come to R1,449.35 - the savings transfer is left out",
+        ok: ({ scan }) => near(spentTotal(scan), 1449.35),
+      },
+      {
+        name: "Checkers is Groceries, Engen Transport, Netflix Subscriptions, Nando's Chill",
+        ok: ({ totals }) =>
+          near(totals.Groceries ?? 0, 412.85) &&
+          near(totals.Transport ?? 0, 650) &&
+          near(totals.Subscriptions ?? 0, 199) &&
+          near(totals.Chill ?? 0, 187.5),
+      },
+      {
+        name: "the salary and J Mokoena's payment are money in (R28,850.00)",
+        ok: ({ scan }) =>
+          scan.money_in.length === 2 &&
+          near(round2(sum(scan.money_in.map((m) => m.amount))), 28850),
+      },
+      {
+        name: "money in keeps its own dates",
+        ok: ({ scan }) =>
+          scan.money_in.map((m) => m.date).sort().join() === "2026-09-11,2026-09-14",
       },
       noMonthComplaint,
     ],
@@ -173,7 +230,7 @@ async function run(model: string, file: string) {
     system: SYSTEM_PROMPT,
     output_config: {
       ...(SUPPORTS_EFFORT.test(model) ? { effort: "medium" as const } : {}),
-      format: zodOutputFormat(ReceiptSchema),
+      format: zodOutputFormat(ScanSchema),
     },
     messages: [
       {
@@ -198,11 +255,11 @@ async function run(model: string, file: string) {
     ],
   });
 
-  const receipt = normaliseExtraction(message.parsed_output!);
+  const scan = normaliseScan(message.parsed_output!);
   const price = PRICES[model];
 
   return {
-    receipt,
+    scan,
     seconds: (Date.now() - started) / 1000,
     cost: price
       ? (message.usage.input_tokens / 1e6) * price.input +
@@ -212,14 +269,16 @@ async function run(model: string, file: string) {
 }
 
 /** Category totals as the dashboard computes them, residual included. */
-function categoryTotals(receipt: Awaited<ReturnType<typeof run>>["receipt"]) {
+function categoryTotals(scan: ExtractedScan) {
   const totals: Record<string, number> = {};
-  for (const item of receipt.line_items) {
-    totals[item.category] = round2((totals[item.category] ?? 0) + item.amount);
-  }
-  const residual = round2(receipt.total - sum(receipt.line_items.map((i) => i.amount)));
-  if (residual !== 0) {
-    totals[receipt.category] = round2((totals[receipt.category] ?? 0) + residual);
+  for (const receipt of scan.receipts) {
+    for (const item of receipt.line_items) {
+      totals[item.category] = round2((totals[item.category] ?? 0) + item.amount);
+    }
+    const residual = round2(receipt.total - sum(receipt.line_items.map((i) => i.amount)));
+    if (residual !== 0) {
+      totals[receipt.category] = round2((totals[receipt.category] ?? 0) + residual);
+    }
   }
   return totals;
 }
@@ -236,14 +295,22 @@ async function main() {
     let total = 0;
 
     for (const fixture of FIXTURES) {
-      const { receipt, seconds: elapsed, cost: spent } = await run(model, fixture.file);
+      const { scan, seconds: elapsed, cost: spent } = await run(model, fixture.file);
       seconds += elapsed;
       cost += spent ?? 0;
 
-      const result: Result = { receipt, totals: categoryTotals(receipt) };
+      const empty: ExtractedReceipt = {
+        store_name: "", date: null, total: 0, category: "Miscellaneous",
+        line_items: [], confidence: "low", notes: null,
+      };
+      const result: Result = {
+        scan,
+        receipt: scan.receipts[0] ?? empty,
+        totals: categoryTotals(scan),
+      };
       const reconciles = near(
         Object.values(result.totals).reduce((a, b) => a + b, 0),
-        receipt.total,
+        spentTotal(scan),
       );
 
       console.log(

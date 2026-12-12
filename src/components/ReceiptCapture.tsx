@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-import { saveReceipt } from "@/app/budget/actions";
+import { saveIncome, saveReceipt } from "@/app/budget/actions";
 import {
   ExpenseFields,
   emptyExpense,
@@ -15,14 +15,14 @@ import {
 } from "@/components/ExpenseForm";
 import { draftLine, withBalancingLine } from "@/components/LineItemEditor";
 import { useCategoryColor } from "@/components/CategoriesContext";
-import { formatRand, sum } from "@/lib/money";
+import { formatRand, parseRand, sum } from "@/lib/money";
 import { useMonthStarts } from "@/components/BudgetCalendar";
 import { useTrip } from "@/components/TripContext";
-import { formatMonthLong, type MonthKey } from "@/lib/month";
-import { defaultDateIn, type MonthStart } from "@/lib/period";
+import { formatMonthLong, isIsoDate, type MonthKey } from "@/lib/month";
+import { budgetMonthFor, defaultDateIn, type MonthStart } from "@/lib/period";
 import { prepareForUpload } from "@/lib/prepare-upload";
 import { createClient } from "@/lib/supabase/client";
-import type { ExtractedReceipt } from "@/lib/types";
+import type { ExtractedMoneyIn, ExtractedReceipt, ExtractedScan } from "@/lib/types";
 
 /**
  * The capture flow, for one receipt or a pile of them.
@@ -33,6 +33,11 @@ import type { ExtractedReceipt } from "@/lib/types";
  * it asks whether there is another receipt to add, rather than dropping you on
  * the dashboard mid-pile.
  *
+ * A screenshot listing several transactions - a banking app, an Uber history -
+ * comes back as several drafts, one per transaction, each on its own date and
+ * all pointing at the same stored file. Money coming in on such a screenshot
+ * becomes a "money in" draft rather than a receipt.
+ *
  * Every file goes straight from the browser to private storage; only its path
  * is sent to the server to be read, which keeps big phone photos out of the
  * serverless request body. Nothing reaches the budget until "Save all".
@@ -42,8 +47,12 @@ type Phase = "pick" | "review" | "done";
 
 type Status = "uploading" | "reading" | "ready" | "failed" | "saving" | "saved";
 
+type IncomeDraft = { source: string; date: string; amount: string; note: string };
+
 type Entry = {
   key: string;
+  /** A receipt going out, or money coming in read off a banking screenshot. */
+  kind: "receipt" | "income";
   fileName: string;
   previewUrl: string | null;
   isPdf: boolean;
@@ -53,9 +62,31 @@ type Entry = {
   extraction: ExtractedReceipt | null;
   values: ExpenseValues;
   error: string | null;
+  /** Set for money in only. */
+  income: IncomeDraft | null;
   /** The receipt showed no date, so one was filled in - and needs a look. */
   dateMissing: boolean;
+  /** One of several read from the same screenshot: which, and of how many. */
+  part: { index: number; of: number } | null;
 };
+
+type SavedSummary = { kind: Entry["kind"]; name: string; total: number; month: MonthKey };
+
+/** What an entry comes to: the expense total, or the amount received. */
+function entryAmount(entry: Entry): number {
+  return entry.kind === "income"
+    ? parseRand(entry.income?.amount ?? "")
+    : expenseTotal(entry.values);
+}
+
+/** The budget month an entry lands in, by its own date. */
+function entryMonth(entry: Entry, fallback: MonthKey, starts: readonly MonthStart[]): MonthKey {
+  if (entry.kind === "income") {
+    const date = entry.income?.date ?? "";
+    return isIsoDate(date) ? budgetMonthFor(date, starts) : fallback;
+  }
+  return filingMonth(entry.values, fallback, starts);
+}
 
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 /** A pile, not a shoebox: enough for a week of slips, few enough to check. */
@@ -95,9 +126,7 @@ export function ReceiptCapture({
   const [dragging, setDragging] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [savingAll, setSavingAll] = useState(false);
-  const [saved, setSaved] = useState<{ name: string; total: number; month: MonthKey }[]>(
-    [],
-  );
+  const [saved, setSaved] = useState<SavedSummary[]>([]);
   const [unreadSkipped, setUnreadSkipped] = useState(0);
 
   const update = (key: string, patch: Partial<Entry>) =>
@@ -107,7 +136,8 @@ export function ReceiptCapture({
 
   const inFlight = entries.some((e) => e.status === "uploading" || e.status === "reading");
   const ready = entries.filter((e) => e.status === "ready");
-  const readyTotal = sum(ready.map((e) => expenseTotal(e.values)));
+  const readyOut = sum(ready.filter((e) => e.kind === "receipt").map(entryAmount));
+  const readyIn = sum(ready.filter((e) => e.kind === "income").map(entryAmount));
   const room = MAX_BATCH - entries.filter((e) => e.status !== "saved").length;
 
   function clearInputs() {
@@ -116,27 +146,42 @@ export function ReceiptCapture({
     if (cameraInputRef.current) cameraInputRef.current.value = "";
   }
 
-  /** Drops an entry, and its stored file if the receipt was never saved. */
-  function discard(entry: Entry) {
-    if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
-    filesRef.current.delete(entry.key);
-    if (entry.imagePath && entry.status !== "saved") {
+  /**
+   * Lets go of entries being dropped: their previews, and their stored files if
+   * nothing was saved with them. Several entries can share one screenshot, so a
+   * file or preview still used by an entry that stays is left alone.
+   */
+  function discard(gone: Entry[], kept: Entry[]) {
+    for (const entry of gone) filesRef.current.delete(entry.key);
+
+    const keptUrls = new Set(kept.map((e) => e.previewUrl));
+    for (const url of new Set(gone.map((e) => e.previewUrl))) {
+      if (url && !keptUrls.has(url)) URL.revokeObjectURL(url);
+    }
+
+    const keep = new Set(
+      [...kept, ...gone.filter((e) => e.status === "saved")].map((e) => e.imagePath),
+    );
+    const orphans = [...new Set(gone.map((e) => e.imagePath))].filter(
+      (path): path is string => Boolean(path) && !keep.has(path),
+    );
+    if (orphans.length > 0) {
       // Best effort: an orphaned file is untidy, not worth failing over.
-      void createClient().storage.from("receipts").remove([entry.imagePath]);
+      void createClient().storage.from("receipts").remove(orphans);
     }
   }
 
   function remove(key: string) {
     const entry = entries.find((e) => e.key === key);
-    if (entry) discard(entry);
     const rest = entries.filter((e) => e.key !== key);
+    if (entry) discard([entry], rest);
     setEntries(rest);
     if (openKey === key) setOpenKey(null);
     if (rest.length === 0) setPhase("pick");
   }
 
   function startOver() {
-    for (const entry of entries) discard(entry);
+    discard(entries, []);
     setEntries([]);
     setOpenKey(null);
     setNotice(null);
@@ -167,12 +212,15 @@ export function ReceiptCapture({
       fileName: file.name || "Photo",
       previewUrl: null,
       isPdf: file.type === "application/pdf",
+      kind: "receipt",
       status: "uploading",
       imagePath: null,
       extraction: null,
       values: emptyExpense(monthKey, starts),
+      income: null,
       error: null,
       dateMissing: false,
+      part: null,
     }));
     fresh.forEach((entry, index) => filesRef.current.set(entry.key, accepted[index]));
 
@@ -224,20 +272,59 @@ export function ReceiptCapture({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path, monthKey }),
       });
-      const payload = (await response.json()) as
-        | { receipt: ExtractedReceipt }
-        | { error: string };
+      const payload = (await response.json()) as { scan: ExtractedScan } | { error: string };
 
-      if (!response.ok || !("receipt" in payload)) {
+      if (!response.ok || !("scan" in payload)) {
         throw new Error("error" in payload ? payload.error : "Could not read that receipt.");
       }
 
-      update(key, {
-        status: "ready",
-        extraction: payload.receipt,
-        values: inCategory(toDraft(payload.receipt, monthKey, starts), intoRef.current),
-        dateMissing: payload.receipt.date === null,
-      });
+      // Money in belongs to the monthly budget, not to a trip.
+      const moneyIn = trip ? [] : payload.scan.money_in;
+      if (trip && payload.scan.money_in.length > 0) {
+        const n = payload.scan.money_in.length;
+        setNotice(
+          `Money in is not added to a trip, so ${n} incoming payment${
+            n === 1 ? " was" : "s were"
+          } left out. Add ${n === 1 ? "it" : "them"} from the budget instead.`,
+        );
+      }
+
+      const drafts: Partial<Entry>[] = [
+        ...payload.scan.receipts.map((receipt) => ({
+          kind: "receipt" as const,
+          extraction: receipt,
+          values: inCategory(toDraft(receipt, monthKey, starts), intoRef.current),
+          dateMissing: receipt.date === null,
+        })),
+        ...moneyIn.map((entry) => ({
+          kind: "income" as const,
+          income: toIncomeDraft(entry, monthKey, starts),
+          dateMissing: entry.date === null,
+        })),
+      ];
+      if (drafts.length === 0) {
+        throw new Error("That screenshot only shows money coming in, which is not added to a trip.");
+      }
+
+      // One file, one or more drafts: the first keeps this entry's place and
+      // the rest follow it, all sharing the stored file and its preview.
+      setEntries((current) =>
+        current.flatMap((entry) =>
+          entry.key !== key
+            ? [entry]
+            : drafts.map((draft, index) => ({
+                ...entry,
+                ...draft,
+                key: index === 0 ? key : crypto.randomUUID(),
+                status: "ready" as const,
+                error: null,
+                part: drafts.length > 1 ? { index: index + 1, of: drafts.length } : null,
+              })),
+        ),
+      );
+      // A lone receipt opens straight into its form; a split screenshot is a
+      // list to look over first.
+      if (drafts.length > 1) setOpenKey((open) => (open === key ? null : open));
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "Something went wrong.";
       if (path) {
@@ -255,34 +342,50 @@ export function ReceiptCapture({
     if (pending.length === 0) return;
 
     // Catch the one that would save as "Unknown store, R0.00" before any are saved.
-    const blank = pending.find((e) => expenseTotal(e.values) === 0);
+    const blank = pending.find((e) => entryAmount(e) <= 0);
     if (blank) {
       setOpenKey(blank.key);
-      update(blank.key, { error: "Enter the total paid before saving." });
+      update(blank.key, {
+        error:
+          blank.kind === "income"
+            ? "Enter the amount received before saving."
+            : "Enter the total paid before saving.",
+      });
       return;
     }
 
     setSavingAll(true);
     setNotice(null);
-    const done: { name: string; total: number; month: MonthKey }[] = [];
+    const done: SavedSummary[] = [];
     const failedKeys: string[] = [];
 
     // One at a time, in the order shown, so a failure is easy to point at.
     for (const entry of pending) {
       update(entry.key, { status: "saving", error: null });
-      const result = await saveReceipt(
-        expensePayload(entry.values, {
-          trip,
-          imagePath: entry.imagePath,
-          rawExtraction: entry.extraction,
-        }),
-      );
+      const income = entry.kind === "income" ? entry.income : null;
+      const result = income
+        ? await saveIncome({
+            source: income.source.trim() || "Money in",
+            date: income.date,
+            amount: parseRand(income.amount),
+            note: income.note.trim() || null,
+          })
+        : await saveReceipt(
+            expensePayload(entry.values, {
+              trip,
+              imagePath: entry.imagePath,
+              rawExtraction: entry.extraction,
+            }),
+          );
       if (result.ok) {
         update(entry.key, { status: "saved" });
         done.push({
-          name: entry.values.storeName.trim() || "Unknown store",
-          total: expenseTotal(entry.values),
-          month: filingMonth(entry.values, monthKey, starts),
+          kind: entry.kind,
+          name: income
+            ? income.source.trim() || "Money in"
+            : entry.values.storeName.trim() || "Unknown store",
+          total: entryAmount(entry),
+          month: entryMonth(entry, monthKey, starts),
         });
       } else {
         failedKeys.push(entry.key);
@@ -320,7 +423,9 @@ export function ReceiptCapture({
   /* ---------------------------------------------------------------- done -- */
 
   if (phase === "done") {
-    const total = sum(saved.map((s) => s.total));
+    const spent = saved.filter((s) => s.kind === "receipt");
+    const received = saved.filter((s) => s.kind === "income");
+    const total = sum(spent.map((s) => s.total));
     const months = [...new Set(saved.map((s) => s.month))].sort();
     const monthsText =
       months.length <= 1
@@ -339,10 +444,12 @@ export function ReceiptCapture({
           </span>
           <div className="space-y-1">
             <h2 className="text-lg font-semibold" role="status">
-              {saved.length === 1 ? "Expense saved" : `${saved.length} expenses saved`}
+              {savedHeading(spent.length, received.length)}
             </h2>
             <p className="text-sm text-ink-secondary">
-              {formatRand(total)} added to {trip ? trip.name : monthsText}.
+              {spent.length > 0 && `${formatRand(total)} added to ${trip ? trip.name : monthsText}.`}
+              {received.length > 0 &&
+                ` ${formatRand(sum(received.map((s) => s.total)))} money in recorded.`}
             </p>
           </div>
 
@@ -356,7 +463,12 @@ export function ReceiptCapture({
                       <span className="text-ink-muted"> · {formatMonthLong(s.month)}</span>
                     )}
                   </span>
-                  <span className="tabular">{formatRand(s.total)}</span>
+                  <span
+                    className="tabular"
+                    style={s.kind === "income" ? { color: "var(--good-ink)" } : undefined}
+                  >
+                    {s.kind === "income" ? `+${formatRand(s.total)}` : formatRand(s.total)}
+                  </span>
                 </li>
               ))}
             </ul>
@@ -486,7 +598,8 @@ export function ReceiptCapture({
           <span className="font-medium">Add receipts</span>
           <span className="text-sm text-ink-secondary">
             Photos, screenshots or PDFs — pick as many as you like, up to {MAX_BATCH}.
-            Each one is read for you, and nothing is saved until you check them.
+            Each one is read for you, and nothing is saved until you check them. A
+            banking screenshot is split into one receipt per transaction.
           </span>
 
           <div className="flex w-full flex-wrap justify-center gap-2 pt-1">
@@ -515,7 +628,13 @@ export function ReceiptCapture({
     <div className="space-y-4" {...dropProps}>
       <header className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="font-semibold">
-          {entries.length === 1 ? "Check the receipt" : `Check ${entries.length} receipts`}
+          {entries.length === 1
+            ? entries[0].kind === "income"
+              ? "Check the money in"
+              : "Check the receipt"
+            : entries.some((e) => e.kind === "income")
+              ? `Check ${entries.length} entries`
+              : `Check ${entries.length} receipts`}
         </h2>
         <p className="text-sm text-ink-secondary" role="status" aria-live="polite">
           {readingCount > 0
@@ -544,6 +663,13 @@ export function ReceiptCapture({
                 dateMissing: entry.dateMissing && values.date === entry.values.date,
               })
             }
+            onIncomeChange={(income) =>
+              update(entry.key, {
+                income,
+                error: null,
+                dateMissing: entry.dateMissing && income.date === entry.income?.date,
+              })
+            }
             onRemove={() => remove(entry.key)}
             onRetry={() => void processEntry(entry.key)}
           />
@@ -568,9 +694,7 @@ export function ReceiptCapture({
               ? "Saving..."
               : inFlight
                 ? "Reading…"
-                : ready.length === 1
-                  ? `Save expense · ${formatRand(readyTotal)}`
-                  : `Save all ${ready.length} · ${formatRand(readyTotal)}`}
+                : saveLabel(ready, readyOut, readyIn)}
           </button>
 
           {room > 0 && pickers("Add more", true)}
@@ -603,6 +727,7 @@ function EntryCard({
   locked,
   onToggle,
   onChange,
+  onIncomeChange,
   onRemove,
   onRetry,
 }: {
@@ -613,11 +738,12 @@ function EntryCard({
   locked: boolean;
   onToggle: () => void;
   onChange: (values: ExpenseValues) => void;
+  onIncomeChange: (values: IncomeDraft) => void;
   onRemove: () => void;
   onRetry: () => void;
 }) {
-  const { status, values, extraction } = entry;
-  const lands = filingMonth(values, monthKey, useMonthStarts());
+  const { status, values, extraction, income } = entry;
+  const lands = entryMonth(entry, monthKey, useMonthStarts());
   const colorFor = useCategoryColor();
   const trip = useTrip();
   const otherMonth =
@@ -642,7 +768,9 @@ function EntryCard({
             ? "Saved"
             : status === "failed"
               ? "Could not be uploaded"
-              : `${values.date} · ${values.category}${
+              : income
+                ? `${income.date} · Money in`
+                : `${values.date} · ${values.category}${
                   values.items.length > 0
                     ? ` · ${values.items.length} item${values.items.length === 1 ? "" : "s"}`
                     : ""
@@ -661,7 +789,7 @@ function EntryCard({
 
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
-            {status === "ready" && (
+            {status === "ready" && !income && (
               <span
                 aria-hidden
                 className="size-2 shrink-0 rounded-sm"
@@ -670,7 +798,7 @@ function EntryCard({
             )}
             <span className="truncate font-medium">
               {status === "ready" || status === "saving" || status === "saved"
-                ? values.storeName || "Untitled"
+                ? (income ? income.source : values.storeName) || "Untitled"
                 : entry.fileName}
             </span>
           </span>
@@ -687,6 +815,11 @@ function EntryCard({
           >
             {subtitle}
           </span>
+          {entry.part && status !== "failed" && (
+            <span className="mt-0.5 block text-xs text-ink-muted">
+              {entry.part.index} of {entry.part.of} · same screenshot
+            </span>
+          )}
           {otherMonth && status !== "failed" && (
             <span className="mt-0.5 block text-xs font-medium text-ink-secondary">
               Goes to {formatMonthLong(lands)}
@@ -700,7 +833,12 @@ function EntryCard({
         </span>
 
         {(status === "ready" || status === "saving" || status === "saved") && (
-          <span className="tabular font-semibold">{formatRand(expenseTotal(values))}</span>
+          <span
+            className="tabular font-semibold"
+            style={income ? { color: "var(--good-ink)" } : undefined}
+          >
+            {income ? `+${formatRand(entryAmount(entry))}` : formatRand(expenseTotal(values))}
+          </span>
         )}
         {busy && <Spinner />}
         {editable && <Chevron open={open} />}
@@ -733,8 +871,10 @@ function EntryCard({
           )}
           {entry.dateMissing && (
             <p className="card p-3 text-sm" style={{ borderColor: "var(--warning)" }}>
-              <strong className="font-semibold">No date on this receipt. </strong>
-              {values.date} was filled in — change it if that is not when you paid,
+              <strong className="font-semibold">
+                {income ? "No date shown for this payment. " : "No date on this receipt. "}
+              </strong>
+              {income ? income.date : values.date} was filled in — change it if that is not when you paid,
               since the date decides which month it counts against.
             </p>
           )}
@@ -778,11 +918,15 @@ function EntryCard({
               </div>
             )}
 
-            <ExpenseFields
-              values={values}
-              onChange={onChange}
-              idPrefix={`r${index}-`}
-            />
+            {income ? (
+              <IncomeFields
+                values={income}
+                onChange={onIncomeChange}
+                idPrefix={`r${index}-`}
+              />
+            ) : (
+              <ExpenseFields values={values} onChange={onChange} idPrefix={`r${index}-`} />
+            )}
           </div>
 
           <div className="flex flex-wrap gap-2">
@@ -794,7 +938,9 @@ function EntryCard({
             </button>
           </div>
           <p className="text-xs text-ink-muted">
-            Will be saved to {savingTo(values, lands, trip)}.
+            {income
+              ? `Will be saved to ${formatMonthLong(lands)} as money in. It adds to what you have to spend, not to a category.`
+              : `Will be saved to ${savingTo(values, lands, trip)}.`}
           </p>
         </div>
       )}
@@ -890,6 +1036,106 @@ function inCategory(values: ExpenseValues, category: string | null): ExpenseValu
     category,
     items: values.items.map((item) => ({ ...item, category })),
   };
+}
+
+function toIncomeDraft(
+  entry: ExtractedMoneyIn,
+  monthKey: MonthKey,
+  starts: readonly MonthStart[],
+): IncomeDraft {
+  return {
+    source: entry.source,
+    date: entry.date ?? defaultDateIn(monthKey, starts),
+    amount: String(entry.amount),
+    note: "",
+  };
+}
+
+function savedHeading(spent: number, received: number): string {
+  const out = spent === 1 ? "1 expense" : `${spent} expenses`;
+  const into = received === 1 ? "1 payment in" : `${received} payments in`;
+  if (received === 0) return spent === 1 ? "Expense saved" : `${out} saved`;
+  if (spent === 0) return received === 1 ? "Money in saved" : `${into} saved`;
+  return `${out} and ${into} saved`;
+}
+
+function saveLabel(ready: Entry[], out: number, into: number): string {
+  if (ready.length === 1) {
+    return ready[0].kind === "income"
+      ? `Save money in · +${formatRand(into)}`
+      : `Save expense · ${formatRand(out)}`;
+  }
+  const amounts = [
+    ...(out > 0 || into === 0 ? [formatRand(out)] : []),
+    ...(into > 0 ? [`+${formatRand(into)} in`] : []),
+  ];
+  return `Save all ${ready.length} · ${amounts.join(" · ")}`;
+}
+
+/** The short form for money in: who it came from, when, how much. */
+function IncomeFields({
+  values,
+  onChange,
+  idPrefix,
+}: {
+  values: IncomeDraft;
+  onChange: (values: IncomeDraft) => void;
+  idPrefix: string;
+}) {
+  const set = (patch: Partial<IncomeDraft>) => onChange({ ...values, ...patch });
+  return (
+    <div className="space-y-3">
+      <div className="space-y-1.5">
+        <label htmlFor={`${idPrefix}income-source`} className="text-sm font-medium">
+          Who or what it came from
+        </label>
+        <input
+          id={`${idPrefix}income-source`}
+          className="field"
+          value={values.source}
+          onChange={(event) => set({ source: event.target.value })}
+        />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <label htmlFor={`${idPrefix}income-date`} className="text-sm font-medium">
+            Date
+          </label>
+          <input
+            id={`${idPrefix}income-date`}
+            type="date"
+            className="field"
+            value={values.date}
+            onChange={(event) => set({ date: event.target.value })}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <label htmlFor={`${idPrefix}income-amount`} className="text-sm font-medium">
+            Amount received
+          </label>
+          <input
+            id={`${idPrefix}income-amount`}
+            className="field field-money"
+            inputMode="decimal"
+            value={values.amount}
+            onChange={(event) => set({ amount: event.target.value })}
+            placeholder="0.00"
+          />
+        </div>
+      </div>
+      <div className="space-y-1.5">
+        <label htmlFor={`${idPrefix}income-note`} className="text-sm font-medium">
+          Note <span className="font-normal text-ink-muted">(optional)</span>
+        </label>
+        <input
+          id={`${idPrefix}income-note`}
+          className="field"
+          value={values.note}
+          onChange={(event) => set({ note: event.target.value })}
+        />
+      </div>
+    </div>
+  );
 }
 
 function toDraft(
