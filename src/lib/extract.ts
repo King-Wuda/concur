@@ -187,8 +187,19 @@ One image can hold several receipts:
 
 Money coming in: in a list of transactions, a credit - salary, someone paying
 or sending money, a refund, a reversal - is not spending. Put each one in
-money_in rather than receipts. Pending holds, declined transactions, balances
-and running totals are neither: leave them out.
+money_in rather than receipts. Declined, reversed or cancelled transactions,
+balances and running totals are neither: leave them out.
+
+Pending purchases are spending. A card purchase marked "Pending", "Authorised"
+or "Processing", or shown with an hourglass or clock icon, has already been
+paid for; the bank simply has not settled it yet. Give each one its own receipt
+exactly like a settled purchase, and set its notes to "Still pending at the
+bank." so the person can check it is not added a second time once it clears.
+
+Banking apps often show their own category under a transaction ("Movies",
+"Events and Tickets", "Takeaways"). Use it as a hint for which of the six
+categories fits - cinema, events and tickets are Chill - but never return the
+bank's label itself as a category.
 
 Ignore transfers between the person's own accounts (for example "Transfer to
 Savings") in both lists.
@@ -367,7 +378,7 @@ export async function extractReceipt({
   const scan = message.parsed_output ? normaliseScan(message.parsed_output) : null;
   if (!scan || (scan.receipts.length === 0 && scan.money_in.length === 0)) {
     throw new ExtractionError(
-      "Could not read a receipt in that file. Check that the whole slip is in frame and in focus.",
+      "Could not find a receipt or transaction in that file. Check that the whole slip or screenshot is in frame and in focus.",
     );
   }
   return scan;
