@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { isSupportedMimeType, normaliseExtraction, normaliseScan } from "@/lib/extract";
+import {
+  SYSTEM_PROMPT,
+  isSupportedMimeType,
+  normaliseExtraction,
+  normaliseScan,
+} from "@/lib/extract";
 
 /** The model's raw shape, before tidying. */
 function raw(overrides: Record<string, unknown> = {}) {
@@ -155,4 +160,27 @@ test("a receipt with nothing on it is dropped as a misread", () => {
     money_in: [],
   });
   assert.equal(scan.receipts.length, 1);
+});
+
+test("pending card purchases are read as spending, not skipped", () => {
+  // A banking app shows today's card purchases as Pending until they settle.
+  // Telling the model to leave pending lines out made a screenshot of only
+  // pending purchases come back empty, as "Could not read a receipt".
+  assert.doesNotMatch(SYSTEM_PROMPT, /pending holds[^.]*leave them out/i);
+  assert.match(SYSTEM_PROMPT, /Pending purchases are spending/);
+
+  const scan = normaliseScan({
+    receipts: [
+      raw({ store_name: "Yoco *Labia Terrace", date: null, total: 250, category: "Chill", line_items: [], notes: "Still pending at the bank." }),
+      raw({ store_name: "Webtickets", date: null, total: 180, category: "Chill", line_items: [], notes: "Still pending at the bank." }),
+    ],
+    money_in: [],
+  });
+  assert.deepEqual(
+    scan.receipts.map((r) => [r.store_name, r.total, r.notes]),
+    [
+      ["Yoco *Labia Terrace", 250, "Still pending at the bank."],
+      ["Webtickets", 180, "Still pending at the bank."],
+    ],
+  );
 });
