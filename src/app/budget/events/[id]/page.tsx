@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
-import { EventActions } from "@/components/events/EventActions";
 import { EventsSetupNeeded } from "@/components/events/EventsSetupNeeded";
 import { PeopleEditor } from "@/components/events/PeopleEditor";
 import { ReceiptTripRow } from "@/components/events/ReceiptTripRow";
 import { SpendBar } from "@/components/events/SpendBar";
 import { TransfersSection } from "@/components/events/TransfersSection";
+import { TripSettings } from "@/components/events/TripSettings";
 import { todayInSouthAfrica } from "@/lib/period";
 import { formatDateRange } from "@/lib/dates";
 import {
@@ -59,19 +59,32 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
             ← Trips &amp; events
           </Link>
         </p>
-        <h1 className="text-xl font-semibold tracking-tight">{event.name}</h1>
-        {formatDateRange(event.start_date, event.end_date) && (
-          <p className="text-sm text-ink-secondary">
-            {formatDateRange(event.start_date, event.end_date)}
-          </p>
-        )}
-        {event.notes && <p className="text-sm text-ink-muted">{event.notes}</p>}
-        {event.category && (
-          <p className="text-xs text-ink-muted">
-            In your monthly budget as the category &ldquo;{event.category}&rdquo;: what you paid,
-            less what was sent to you.
-          </p>
-        )}
+        <TripSettings
+          event={{
+            id: event.id,
+            name: event.name,
+            start_date: event.start_date,
+            end_date: event.end_date,
+            budget: event.budget,
+            notes: event.notes,
+            budgets: event.budgets,
+          }}
+          othersReceipts={event.receipts.filter((r) => r.month_id === null).length}
+        >
+          <h1 className="text-xl font-semibold tracking-tight">{event.name}</h1>
+          {formatDateRange(event.start_date, event.end_date) && (
+            <p className="text-sm text-ink-secondary">
+              {formatDateRange(event.start_date, event.end_date)}
+            </p>
+          )}
+          {event.notes && <p className="text-sm text-ink-muted">{event.notes}</p>}
+          {event.category && (
+            <p className="text-xs text-ink-muted">
+              In your monthly budget as the category &ldquo;{event.category}&rdquo;: what you paid,
+              less what was sent to you.
+            </p>
+          )}
+        </TripSettings>
       </header>
 
       <section className="card space-y-3 p-4 sm:p-5">
@@ -224,19 +237,6 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
         eventId={event.id}
         participants={event.participants}
         paidIds={[...new Set(event.receipts.map((r) => r.paid_by).filter(Boolean) as string[])]}
-      />
-
-      <EventActions
-        event={{
-          id: event.id,
-          name: event.name,
-          start_date: event.start_date,
-          end_date: event.end_date,
-          budget: event.budget,
-          notes: event.notes,
-          budgets: event.budgets,
-        }}
-        othersReceipts={event.receipts.filter((r) => r.month_id === null).length}
       />
     </div>
   );

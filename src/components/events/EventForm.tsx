@@ -24,7 +24,16 @@ const asField = (n: number | undefined) => (n ? String(round2(n)) : "");
  * A trip or event's details: name, dates, the budget, and optionally how
  * that budget splits by category. New ones also take the other people going.
  */
-export function EventForm({ initial, onDone }: { initial?: Initial; onDone?: () => void }) {
+export function EventForm({
+  initial,
+  onDone,
+  title,
+}: {
+  initial?: Initial;
+  onDone?: () => void;
+  /** A heading for the form; new ones default to "New trip or event". */
+  title?: string;
+}) {
   const router = useRouter();
   const [name, setName] = useState(initial?.name ?? "");
   const [start, setStart] = useState(initial?.start_date ?? "");
@@ -72,7 +81,7 @@ export function EventForm({ initial, onDone }: { initial?: Initial; onDone?: () 
 
   return (
     <section className="card space-y-4 p-4 sm:p-5">
-      {!initial && <h2 className="font-semibold">New trip or event</h2>}
+      {(title || !initial) && <h2 className="font-semibold">{title ?? "New trip or event"}</h2>}
 
       <div className="space-y-1.5">
         <label htmlFor="event-name" className="text-sm font-medium">
