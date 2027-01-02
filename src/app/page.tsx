@@ -8,6 +8,8 @@ import { formatMonthLong } from "@/lib/month";
 import { todayInSouthAfrica } from "@/lib/period";
 import { createClient } from "@/lib/supabase/server";
 import { mediaGlance } from "@/lib/media-data";
+import { rejectionsGlance } from "@/lib/rejections-data";
+import { CHALLENGE_GOAL } from "@/lib/rejections";
 import { styleCount } from "@/lib/style-data";
 import { whoCounts } from "@/lib/who-data";
 import {
@@ -28,6 +30,7 @@ import {
   GearIcon,
   HangerIcon,
   PlayBookIcon,
+  TargetIcon,
 } from "@/components/icons";
 import {
   getStepGoal,
@@ -64,13 +67,14 @@ export default async function HomePage() {
   if (!user) redirect("/login");
 
   const today = todayInSouthAfrica();
-  const [budget, workouts, goals, who, styleLinks, media] = await Promise.all([
+  const [budget, workouts, goals, who, styleLinks, media, rejections] = await Promise.all([
     budgetGlance(supabase, user.id),
     workoutGlance(supabase, user.id),
     goalsGlance(supabase, user.id, today),
     whoCounts(supabase, user.id).catch(() => null),
     styleCount(supabase, user.id).catch(() => null),
     mediaGlance(supabase, user.id).catch(() => null),
+    rejectionsGlance(supabase, user.id).catch(() => null),
   ]);
 
   const apps: AppTile[] = [
@@ -158,6 +162,22 @@ export default async function HomePage() {
         : media.waiting > 0
           ? `${media.waiting} on your list`
           : "Nothing on your list yet",
+    },
+    {
+      href: "/rejections",
+      name: "Rejections",
+      icon: TargetIcon,
+      glance: !rejections
+        ? "The 1000 rejections challenge"
+        : rejections.total > 0
+          ? `${rejections.total} of ${CHALLENGE_GOAL} asks`
+          : `Log your first ask of ${CHALLENGE_GOAL}`,
+      detail: !rejections
+        ? "Needs one database step"
+        : rejections.total > 0
+          ? `${rejections.yes} yes · ${rejections.no} no · ${rejections.waiting} waiting`
+          : "Every bold ask counts, yes or no",
+      tone: rejections && rejections.total >= CHALLENGE_GOAL ? "good" : undefined,
     },
     {
       href: "/settings",

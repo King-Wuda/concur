@@ -76,6 +76,7 @@ const SECTIONS: { id: string; label: string; href: string; tabs: Tab[] }[] = [
       { href: "/media/movies", label: "Movies" },
     ],
   },
+  { id: "rejections", label: "Rejections", href: "/rejections", tabs: [] },
   { id: "settings", label: "Settings", href: "/settings", tabs: [] },
 ];
 

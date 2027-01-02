@@ -150,6 +150,16 @@ export function PlayBookIcon() {
   );
 }
 
+export function TargetIcon() {
+  return (
+    <svg {...iconProps}>
+      <circle cx="12" cy="12" r="8" />
+      <circle cx="12" cy="12" r="4.5" />
+      <circle cx="12" cy="12" r="1" />
+    </svg>
+  );
+}
+
 export function GearIcon() {
   return (
     <svg {...iconProps}>

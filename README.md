@@ -24,6 +24,13 @@ on, one section each, with a Home hub that shows where each one stands today.
   show on Home and Today - the same one all day, every one taking its turn
   before any repeats.
 
+- **Rejections** (`/rejections`): the 1000 rejections challenge for 2027.
+  Type in each bold ask and tick Yes or No once you hear back; an ask with
+  neither ticked is still waiting. Every ask counts towards the 1000, yes or
+  no, and the page shows the count, how many were yes and no, and how many a
+  day would still reach 1000 by 31 December. Needs
+  `supabase/migrations/0013_rejections.sql`, which adds one table.
+
 Adding another section means a folder under `src/app/`, a card on the Home
 page (`src/app/page.tsx`) and an entry in `SECTIONS` in
 `src/components/AppShell.tsx`.
